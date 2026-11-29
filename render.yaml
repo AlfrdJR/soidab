@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: soidab
+    runtime: python
+    region: frankfurt
+    plan: 0.5c-512mb
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: SOIDAB_DB
+        value: /var/data/soidab.sqlite3
+      - key: SOIDAB_COOKIE_SECURE
+        value: "1"
+    disk:
+      name: soidab-data
+      mountPath: /var/data
+      sizeGB: 1

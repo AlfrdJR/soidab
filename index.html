@@ -216,7 +216,7 @@ function toCat(mode, agency, short) {
   if (mode === "train") return "train";
   if (mode === "tram" || mode === "trolley") return "city";
   if (mode === "ferry") return "county";
-  if (agency && /linnatransp|linnaliin|tallinna (linna)?trans|tartu (linna)?trans|p[äa]rnu (linna)?trans|city/i.test(agency)) return "city";
+  if (agency) return /linnatransp|linnaliin|tallinna (linna)?trans|tartu (linna)?trans|p[äa]rnu (linna)?trans|city/i.test(agency) ? "city" : "county";
   if (short && /^\d{1,2}[A-Za-z]?$/.test(short.trim())) return "city";
   return "county";
 }
@@ -261,7 +261,9 @@ function loadSearchDeps(query, results) {
 const filtersActive = () => S.filters.categories.length || S.filters.modes.length || S.filters.line.trim();
 function applyF(deps) {
   const f = S.filters, q = f.line.trim().toLowerCase();
-  return deps.filter((d) => (!f.categories.length || f.categories.includes(d.cat)) && (!f.modes.length || f.modes.includes(d.mode)) && (!q || d.line.toLowerCase().startsWith(q) || d.headsign.toLowerCase().includes(q)));
+  const categoryMatches = (category) => !f.categories.length || f.categories.some((selected) =>
+    selected === "city" ? category === "city" || category === "train" : category === selected);
+  return deps.filter((d) => categoryMatches(d.cat) && (!f.modes.length || f.modes.includes(d.mode)) && (!q || d.line.toLowerCase().startsWith(q) || d.headsign.toLowerCase().includes(q)));
 }
 function renderChips() {
   const chip = (kind, key, label, col, dot) => `<button class="chip" data-k="${kind}" data-v="${key}" aria-pressed="${S.filters[kind].includes(key)}" style="--c:${col}">${dot ? "<i></i>" : ""}${label}</button>`;

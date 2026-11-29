@@ -255,13 +255,13 @@ function renderChips() {
     Object.keys(MODE).map((m) => chip("modes", m, MODE[m], "var(--fg)", false)).join("");
   $("reset").hidden = !filtersActive();
 }
-function setFilters() { store.set("filters", S.filters); renderChips(); renderPanel(); loadBase(); }
+function setFilters() { store.set("filters", S.filters); renderChips(); renderPanel(); loadBase(); loadNearby(); drawHot(); }
 $("chips").addEventListener("click", (e) => {
   const b = e.target.closest(".chip"); if (!b) return;
   const arr = S.filters[b.dataset.k], v = b.dataset.v, i = arr.indexOf(v);
   i < 0 ? arr.push(v) : arr.splice(i, 1); setFilters();
 });
-$("line").addEventListener("input", (e) => { S.filters.line = e.target.value; store.set("filters", S.filters); $("reset").hidden = !filtersActive(); renderPanel(); });
+$("line").addEventListener("input", (e) => { S.filters.line = e.target.value; store.set("filters", S.filters); $("reset").hidden = !filtersActive(); renderPanel(); drawHot(); });
 $("reset").addEventListener("click", () => { S.filters = { categories: [], modes: [], line: "" }; $("line").value = ""; setFilters(); });
 
 /* ---------- lemmikud ---------- */
@@ -309,7 +309,7 @@ function renderPanel() {
     const t = S.trip;
     el.innerHTML = `<div class="detail-h"><button class="ibtn" data-trip-back aria-label="Tagasi">←</button><div class="flex-grow-truncate"><h2>${esc(t.mode ? MODE[t.mode] : "Liin")} ${esc(t.line)} · ${esc(t.headsign)}</h2><div class="sub">Marsruut ja reaalaja asukohad</div></div></div>
       <p class="note">${S.tripErr ? esc(S.tripErr) : t.stops ? `${t.stops.length} peatust marsruudil` : "Laen marsruuti…"}</p>
-      ${t.mode === "bus" && t.cat === "city" ? (S.vehiclesErr ? `<p class="note">Bussi asukohti ei saa laadida: ${esc(S.vehiclesErr)}</p>` : `<p class="note"><span class="live live-inline"></span>${S.vehicles.length ? `${S.vehicles.length} Tallinna liini ${esc(t.line)} sõidukit kaardil · uuendatakse iga 10 s` : "Otsin liini bussi asukohta…"}</p>`) : `<p class="note">${t.mode === "bus" ? "Selle maaliini bussi GPS-asukoht pole saadaval." : "Selle transpordiliigi sõiduki GPS-asukoht pole saadaval."} Väljumisajad on Peatus.ee reaalajas.</p>`}
+      ${(t.mode === "bus" || t.mode === "trolley") && t.cat === "city" ? (S.vehiclesErr ? `<p class="note">${t.mode === "trolley" ? "Trolli" : "Bussi"} asukohti ei saa laadida: ${esc(S.vehiclesErr)}</p>` : `<p class="note"><span class="live live-inline"></span>${S.vehicles.length ? `${S.vehicles.length} Tallinna liini ${esc(t.line)} ${t.mode === "trolley" ? "trolli" : "bussi"} kaardil · uuendatakse iga 10 s` : `Otsin liini ${t.mode === "trolley" ? "trolli" : "bussi"} asukohta…`}</p>`) : `<p class="note">${t.mode === "bus" ? "Selle maaliini bussi GPS-asukoht pole saadaval." : "Selle transpordiliigi sõiduki GPS-asukoht pole saadaval."} Väljumisajad on Peatus.ee reaalajas.</p>`}
       ${t.stops ? `<ol class="route-stops" aria-label="Marsruudi peatused">${t.stops.map((st,i)=>`<li class="route-stop"><span class="route-stop-no">${i+1}</span><span class="route-stop-name">${esc(st.name)}</span></li>`).join("")}</ol>` : ""}`;
   } else if (S.selected) {
     const s = S.selected, f = isFav(s.id), deps = applyF(S.detail || []);
@@ -326,7 +326,8 @@ function renderPanel() {
     el.innerHTML = res.length ? res.map(({ s, d }) => `<button class="res" data-open="${esc(s.id)}"><span class="result-copy"><span class="result-name">${esc(s.name)}</span><span class="sub result-description">${esc([s.desc, s.code ? "peatus " + s.code : null].filter(Boolean).join(" · ")) || "&nbsp;"}</span></span>${S.pos ? `<span class="sub">${fmtDist(d)}</span>` : ""}</button>`).join("") : `<p class="note">„${esc(q)}“ kohta peatusi ei leitud. Proovi lühemat nime.</p>`;
   } else {
     let h = '<h2 class="sec">Lemmikud</h2>';
-    h += S.favs.length ? S.favs.map((f) => card(f, null, applyF(S.favDeps[f.id] || []), !(f.id in S.favDeps))).join("") : '<p class="note">Vajuta peatuse juures tärnile, et see siia salvestada.</p>';
+    const visibleFavs = S.favs.filter((f) => !filtersActive() || applyF(S.favDeps[f.id] || []).length);
+    h += visibleFavs.length ? visibleFavs.map((f) => card(f, null, applyF(S.favDeps[f.id] || []), !(f.id in S.favDeps))).join("") : `<p class="note">${filtersActive() && S.favs.length ? "Valitud liigi või liiniga lemmikpeatustest väljumisi ei leidu." : "Vajuta peatuse juures tärnile, et see siia salvestada."}</p>`;
     h += `<h2 class="sec">Lähimad peatused${S.pos ? `<select class="sm" id="radius" aria-label="Otsingu raadius">${[300, 500, 800, 1500, 3000].map((r) => `<option value="${r}" ${r === S.radius ? "selected" : ""}>${r >= 1000 ? r / 1000 + " km" : r + " m"}</option>`).join("")}</select>` : ""}</h2>`;
     if (!S.pos) {
       h += S.geo === "loading" ? '<p class="note">Küsin asukohta…</p>' : `<div class="box"><p class="box-message">${S.geo === "denied" ? "Asukoha luba on keelatud. Luba see brauseri aadressiriba lukuikooni alt või otsi peatust nime järgi." : "Asukohta ei õnnestunud tuvastada. Otsi peatust nime järgi või liigu kaardil."}</p><button class="btn p geo-retry" data-geo>Proovi uuesti</button></div>`;
@@ -334,7 +335,7 @@ function renderPanel() {
     else if (S.nearbyErr) h += `<p class="note err" role="alert">Peatuste laadimine ebaõnnestus: ${esc(S.nearbyErr)}</p>`;
     else if (!S.nearby) h += '<p class="note">Laen lähimaid peatusi…</p>';
     else {
-      const list = S.nearby.map((n) => ({ ...n, deps: applyF(n.deps) })).filter((n) => !filtersActive() || n.deps.length);
+      const list = S.nearby.map((n) => ({ ...n, deps: applyF(n.deps) })).filter((n) => !filtersActive() || n.deps.length).slice(0, 10);
       h += list.length ? list.map((n) => card(n.stop, n.distance, n.deps)).join("") : `<p class="note">${filtersActive() ? "Valitud filtritega ei leidu lähedal väljumisi." : "Selles raadiuses pole lähitundidel väljumisi. Suurenda raadiust."}</p>`;
     }
     el.innerHTML = h;
@@ -379,25 +380,27 @@ async function selectTrip(id, line, mode, cat, headsign, originId) {
     const pts = d.trip && d.trip.tripGeometry && d.trip.tripGeometry.points ? decodePolyline(d.trip.tripGeometry.points) : (d.trip && Array.isArray(d.trip.geometry) ? d.trip.geometry : []);
     S.trip.path = pts.length ? pts : S.trip.stops.map(x => [x.lat,x.lon]);
     if (S.trip.path.length) {
-      L.polyline(S.trip.path, { color: mode === "train" ? "#6d3fd0" : mode === "bus" ? "#0b8a7a" : "#c2620a", weight: 5, opacity: .85 }).addTo(live);
+      L.polyline(S.trip.path, { color: mode === "train" ? "#6d3fd0" : (mode === "bus" || mode === "trolley") ? "#0b8a7a" : "#c2620a", weight: 5, opacity: .85 }).addTo(live);
       S.trip.stops.forEach((st,i)=>L.marker([st.lat,st.lon],{icon:L.divIcon({className:"",html:`<span class="route-map-number">${i+1}</span>`,iconSize:[28,28],iconAnchor:[14,14]}),title:`${i+1}. ${st.name}`}).bindTooltip(`${i+1}. ${esc(st.name)}`,{direction:"top",offset:[0,-12]}).addTo(live));
       map.fitBounds(L.latLngBounds(S.trip.path), { padding: [32,32], maxZoom: 15 });
     }
     renderPanel();
   } catch (e) { if (S.trip && S.trip.id === id) { S.tripErr = e.message; renderPanel(); } }
-  if (mode === "bus" && cat === "city" && S.trip && S.trip.id === id) { await loadLiveVehicles(); vehicleTimer = setInterval(loadLiveVehicles, 10000); }
+  if ((mode === "bus" || mode === "trolley") && cat === "city" && S.trip && S.trip.id === id) { await loadLiveVehicles(); vehicleTimer = setInterval(loadLiveVehicles, 10000); }
 }
 async function loadLiveVehicles() {
-  if (!S.trip || S.trip.mode !== "bus" || S.trip.cat !== "city") return;
+  if (!S.trip || !["bus", "trolley"].includes(S.trip.mode) || S.trip.cat !== "city") return;
   try {
     const id = S.trip.id;
     const res = await fetch("https://proxy.cors.dev/https://transport.tallinn.ee/gps.txt", { cache: "no-store" });
     if (!res.ok) throw new Error(`GPS-teenus vastas koodiga ${res.status}`);
-    const rows = (await res.text()).trim().split(/\r?\n/).map(row => row.split(",")).filter(c => c.length >= 7 && c[0].trim() === "2" && c[1].trim() === S.trip.line.trim());
+    const vehicleType = S.trip.mode === "trolley" ? "1" : "2";
+    const rows = (await res.text()).trim().split(/\r?\n/).map(row => row.split(",")).filter(c => c.length >= 7 && c[0].trim() === vehicleType && c[1].trim() === S.trip.line.trim());
     if (!S.trip || S.trip.id !== id) return;
     S.vehicles = rows.map(c => ({ lat: Number(c[3])/1e6, lon: Number(c[2])/1e6, id: c[6], destination: c[9] || "" })).filter(v => Number.isFinite(v.lat) && Number.isFinite(v.lon));
     S.vehiclesErr = null; live.eachLayer(layer => { if (layer.options && layer.options.vehicleMarker) live.removeLayer(layer); });
-    S.vehicles.forEach(v => L.marker([v.lat,v.lon], { vehicleMarker:true, icon:L.divIcon({className:"",html:'<span class="vehicle-marker">🚌</span>',iconSize:[30,30],iconAnchor:[15,15]}) }).bindTooltip(`Buss ${esc(S.trip.line)}${v.destination ? " · " + esc(v.destination) : ""}`).addTo(live));
+    const vehicleName = S.trip.mode === "trolley" ? "Troll" : "Buss", vehicleIcon = S.trip.mode === "trolley" ? "🚎" : "🚌";
+    S.vehicles.forEach(v => L.marker([v.lat,v.lon], { vehicleMarker:true, icon:L.divIcon({className:"",html:`<span class="vehicle-marker">${vehicleIcon}</span>`,iconSize:[30,30],iconAnchor:[15,15]}) }).bindTooltip(`${vehicleName} ${esc(S.trip.line)}${v.destination ? " · " + esc(v.destination) : ""}`).addTo(live));
     renderPanel();
   } catch (e) { S.vehiclesErr = e.message; renderPanel(); }
 }
@@ -410,15 +413,15 @@ async function loadNearby() {
     const cand = S.stops.filter((s) => Math.abs(s.lat - lat) <= dLat && Math.abs(s.lon - lon) <= dLon)
       .map((s) => ({ stop: s, distance: dist(lat, lon, s.lat, s.lon) })).filter((c) => c.distance <= S.radius)
       .sort((a, b) => a.distance - b.distance).slice(0, 30);
-    const deps = await fetchDeps(cand.map((c) => c.stop.id), 6, 10800);
-    S.nearby = cand.map((c) => ({ ...c, deps: deps[c.stop.id] || [] })).filter((c) => c.deps.length).slice(0, 10);
+    const deps = await fetchDeps(cand.map((c) => c.stop.id), 20, 28800);
+    S.nearby = cand.map((c) => ({ ...c, deps: deps[c.stop.id] || [] })).filter((c) => c.deps.length);
     S.nearbyErr = null;
   } catch (e) { S.nearbyErr = e.message; }
   renderPanel(); drawHot();
 }
 async function loadFavDeps() {
   if (!S.favs.length) return;
-  try { S.favDeps = await fetchDeps(S.favs.map((f) => f.id), 6, 10800); renderPanel(); } catch {}
+  try { S.favDeps = await fetchDeps(S.favs.map((f) => f.id), 20, 28800); renderPanel(); drawHot(); } catch {}
 }
 async function loadDetail() {
   if (!S.selected) return;
@@ -461,6 +464,7 @@ new ResizeObserver(() => map.invalidateSize()).observe($("map"));
 
 function loadBase() {
   base.clearLayers();
+  if (filtersActive()) { $("zoomhint").style.display = "none"; return; }
   if (map.getZoom() < 14) { $("zoomhint").style.display = "block"; return; }
   $("zoomhint").style.display = "none";
   if (!S.stops) return;
@@ -484,8 +488,8 @@ function drawHot() {
   };
   const shown = (S.nearby || []).map((n) => ({ ...n, deps: applyF(n.deps) })).filter((n) => !filtersActive() || n.deps.length);
   shown.forEach((n) => { if (n.stop.id !== sel) add(n.stop, "", n.deps[0] ? COL[n.deps[0].cat] : "var(--c-city)"); });
-  S.favs.forEach((f) => { if (!hotIds.has(f.id) && f.id !== sel) add(f, "", "#eab308"); });
-  if (S.selected) add(S.selected, "sel", "var(--primary)");
+  S.favs.forEach((f) => { if ((!filtersActive() || applyF(S.favDeps[f.id] || []).length) && !hotIds.has(f.id) && f.id !== sel) add(f, "", "#eab308"); });
+  if (S.selected && (!filtersActive() || applyF(S.detail || []).length)) add(S.selected, "sel", "var(--primary)");
   if (!fitDone && S.pos && shown.length) {
     fitDone = true;
     map.fitBounds(L.latLngBounds([[S.pos.lat, S.pos.lon], ...shown.slice(0, 5).map((n) => [n.stop.lat, n.stop.lon])]), { padding: [40, 40], maxZoom: 17 });

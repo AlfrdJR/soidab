@@ -4,24 +4,15 @@ Eesti ühistranspordi peatuste veebirakendus. Internetis kasutab see Supabase Au
 
 Kujundus kasutab Bootstrap 5.3.9 raamistikku CDN-i kaudu. Bootstrap annab lehele paigutuse ja vormiklassid (`container-fluid`, `d-grid`, `form-control`, `btn-primary`); kaardi ja peatuste vaate detailid kasutavad lisaks rakenduse enda CSS-i.
 
-Kujundus kasutab Bootstrap 5.3.9 raamistikku CDN-i kaudu. Bootstrap annab lehele paigutuse ja vormiklassid (`container-fluid`, `d-grid`, `form-control`, `btn-primary`); rakenduse kaart ja peatuste vaade kasutavad lisaks enda CSS-i.
-
 ## Supabase'i ja GitHub Pagesi seadistamine
 
 ### 1. Loo Supabase'i projekt
 
 Loo projekt [Supabase'is](https://supabase.com/dashboard). Ava projekti **SQL Editor**, kleebi faili `supabase/schema.sql` sisu ja käivita päring. See loob lemmikpeatuste tabeli ning reeglid, mis lubavad igal kontol näha ja muuta ainult enda lemmikuid.
 
-### 2. Lisa projekti võtmed veebilehele
+### 2. Supabase'i võtmed
 
-Supabase'i **Project Settings → API Keys** alt kopeeri **Project URL** ja **publishable** võti. Ava `index.html` ning asenda faili alguses olevad väärtused:
-
-```js
-const SUPABASE_URL = "PASTE_SUPABASE_PROJECT_URL_HERE";
-const SUPABASE_ANON_KEY = "PASTE_SUPABASE_PUBLISHABLE_KEY_HERE";
-```
-
-Publishable/anon võti on brauserirakenduse jaoks mõeldud avalik võti. Ära pane HTML-i `service_role` ega secret võtit; lemmikute privaatsust kaitsevad andmebaasi RLS reeglid.
+Projekti URL ja **publishable** võti on juba `index.html` failis seadistatud. Need leiab Supabase'i **Project Settings → API Keys** alt. Publishable/anon võti on brauserirakenduse jaoks mõeldud avalik võti. Ära pane HTML-i `service_role` ega secret võtit; lemmikute privaatsust kaitsevad andmebaasi RLS reeglid.
 
 ### 3. Lülita e-posti kinnitus välja
 

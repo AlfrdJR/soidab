@@ -76,6 +76,12 @@ async function soidabRpc(name, args) {
 const API = "https://api.peatus.ee/routing/v1/routers/estonia/index/graphql";
 const TALLINN = [59.437, 24.7536];
 const MODE = { bus: "Buss", tram: "Tramm", trolley: "Troll", train: "Rong" };
+const GPS_VEHICLES = {
+  bus: { feedType: "2", name: "Buss", partitive: "bussi", icon: "🚌" },
+  tram: { feedType: "3", name: "Tramm", partitive: "trammi", icon: "🚋" },
+  trolley: { feedType: "1", name: "Troll", partitive: "trolli", icon: "🚎" },
+};
+const normalizeVehicleLine = (line) => String(line || "").trim().replace(/^t\s*/i, "").toLowerCase();
 const COL = { city: "var(--c-city)", county: "var(--c-county)", train: "var(--c-train)" };
 const MODE_ICON = { bus: "🚌", tram: "🚋", trolley: "🚎", train: "🚆", ferry: "⛴" };
 
@@ -291,7 +297,7 @@ function depRow(d, now, originId) {
   const sub = d.rt
     ? `<span class="live"></span>${late ? `<s>${fmtTime(d.sched)}</s> <b class="late-time">−${fmtTime(d.ts)}</b> · hilineb ${delta} min` : d.delay < 0 ? `${fmtTime(d.ts)} · ${delta} min varem` : "reaalajas"}`
     : `◷ ${fmtTime(d.sched)} · plaan`;
-  return `<li><button class="dep pick" data-trip="${esc(d.tripId || "")}" data-origin="${esc(originId || "")}" data-line="${esc(d.line)}" data-mode="${esc(d.mode)}" data-cat="${esc(d.cat)}" data-headsign="${esc(d.headsign)}"><span class="badge" style="--col:${COL[d.cat]}" title="${esc(MODE[d.mode] || "")}${d.agency ? " · " + esc(d.agency) : ""}">${MODE_ICON[d.mode] || ""} ${esc(d.line)}</span>
+  return `<li><button class="dep pick" data-trip="${esc(d.tripId || "")}" data-origin="${esc(originId || "")}" data-line="${esc(d.line)}" data-mode="${esc(d.mode)}" data-cat="${esc(d.cat)}" data-agency="${esc(d.agency || "")}" data-headsign="${esc(d.headsign)}"><span class="badge" style="--col:${COL[d.cat]}" title="${esc(MODE[d.mode] || "")}${d.agency ? " · " + esc(d.agency) : ""}">${MODE_ICON[d.mode] || ""} ${esc(d.line)}</span>
     <span class="hs ${d.cancelled ? "x" : ""}">${esc(d.headsign) || "—"}</span>
     <span class="tm"><b class="${d.cancelled ? "x" : ""}">${main}</b><small>${sub}</small></span></button></li>`;
 }
@@ -311,7 +317,7 @@ function renderPanel() {
     const t = S.trip;
     el.innerHTML = `<div class="detail-h"><button class="ibtn" data-trip-back aria-label="Tagasi">←</button><div class="flex-grow-truncate"><h2>${esc(t.mode ? MODE[t.mode] : "Liin")} ${esc(t.line)} · ${esc(t.headsign)}</h2><div class="sub">Marsruut ja reaalaja asukohad</div></div></div>
       <p class="note">${S.tripErr ? esc(S.tripErr) : t.stops ? `${t.stops.length} peatust marsruudil` : "Laen marsruuti…"}</p>
-      ${(t.mode === "bus" || t.mode === "trolley") && t.cat === "city" ? (S.vehiclesErr ? `<p class="note">${t.mode === "trolley" ? "Trolli" : "Bussi"} asukohti ei saa laadida: ${esc(S.vehiclesErr)}</p>` : `<p class="note">${S.vehicles.length ? `<span class="live live-inline"></span>${S.vehicles.length} Tallinna liini ${esc(t.line)} ${t.mode === "trolley" ? "trolli" : "bussi"} kaardil · uuendatakse iga 10 s` : S.vehiclesLoaded ? `Praegu ei leitud liini ${esc(t.line)} ${t.mode === "trolley" ? "trolli" : "bussi"} GPS-asukohta.` : `<span class="live live-inline"></span>Otsin liini ${t.mode === "trolley" ? "trolli" : "bussi"} asukohta…`}</p>`) : `<p class="note">${t.mode === "bus" ? "Selle maaliini bussi GPS-asukoht pole saadaval." : "Selle transpordiliigi sõiduki GPS-asukoht pole saadaval."} Väljumisajad on Peatus.ee reaalajas.</p>`}
+      ${GPS_VEHICLES[t.mode] && t.cat === "city" && (t.mode !== "bus" || /tallinn|tlt/i.test(t.agency || "")) ? (S.vehiclesErr ? `<p class="note">${GPS_VEHICLES[t.mode].name} asukohti ei saa laadida: ${esc(S.vehiclesErr)}</p>` : `<p class="note">${S.vehicles.length ? `<span class="live live-inline"></span>${S.vehicles.length} liini ${esc(t.line)} ${GPS_VEHICLES[t.mode].partitive} kaardil · uuendatakse iga 10 s` : S.vehiclesLoaded ? `Praegu ei leitud liini ${esc(t.line)} ${GPS_VEHICLES[t.mode].partitive} GPS-asukohta.` : `<span class="live live-inline"></span>Otsin liini ${esc(t.line)} ${GPS_VEHICLES[t.mode].partitive} asukohta…`}</p>`) : `<p class="note">${t.cat === "county" ? "Maaliini GPS-asukoht pole selles rakenduses saadaval." : "Selle liini GPS-asukoht pole saadaval."} Väljumisajad on Peatus.ee reaalajas.</p>`}
       ${t.stops ? `<ol class="route-stops" aria-label="Marsruudi peatused">${t.stops.map((st,i)=>`<li class="route-stop"><span class="route-stop-no">${i+1}</span><span class="route-stop-name">${esc(st.name)}</span></li>`).join("")}</ol>` : ""}`;
   } else if (S.selected) {
     const s = S.selected, f = isFav(s.id), deps = applyF(S.detail || []);
@@ -355,7 +361,7 @@ function renderPanel() {
 $("content").addEventListener("click", (e) => {
   const t = e.target.closest("button"); if (!t) return;
   if (t.dataset.open) { const s = stopById(t.dataset.open); if (s) select(s); }
-  else if (t.dataset.trip !== undefined) { if (t.dataset.trip) selectTrip(t.dataset.trip, t.dataset.line, t.dataset.mode, t.dataset.cat, t.dataset.headsign, t.dataset.origin); }
+  else if (t.dataset.trip !== undefined) { if (t.dataset.trip) selectTrip(t.dataset.trip, t.dataset.line, t.dataset.mode, t.dataset.cat, t.dataset.headsign, t.dataset.origin, t.dataset.agency); }
   else if (t.hasAttribute("data-trip-back")) { stopTripTracking(); S.trip = null; S.selected = S.tripReturnSelected; S.tripReturnSelected = null; if (S.selected && !S.tripReturnHasDetail) { S.detail = null; S.detailErr = null; } S.tripReturnHasDetail = false; renderPanel(); drawHot(); if (S.selected) { map.flyTo([S.selected.lat, S.selected.lon], Math.max(map.getZoom(), 16), { duration: 0.6 }); if (S.detail === null) loadDetail(); } }
   else if (t.dataset.fav) { const s = stopById(t.dataset.fav); if (s) toggleFav(s); }
   else if (t.hasAttribute("data-back")) { S.selected = null; drawHot(); renderPanel(); }
@@ -375,12 +381,12 @@ function select(s) {
 
 let vehicleTimer = null;
 function stopTripTracking() { if (vehicleTimer) clearInterval(vehicleTimer); vehicleTimer = null; live.clearLayers(); S.vehicles = []; S.vehiclesErr = null; S.vehiclesLoaded = false; }
-async function selectTrip(id, line, mode, cat, headsign, originId) {
+async function selectTrip(id, line, mode, cat, headsign, originId, agency) {
   stopTripTracking();
   const origin = originId ? stopById(originId) : S.selected;
   S.tripReturnHasDetail = !!(origin && S.selected && S.selected.id === origin.id);
   S.tripReturnSelected = origin ? { id: origin.id, name: origin.name, lat: origin.lat, lon: origin.lon, code: origin.code, desc: origin.desc } : null;
-  S.selected = null; S.tripErr = null; S.trip = { id, line, mode, cat, headsign, stops: null }; renderPanel();
+  S.selected = null; S.tripErr = null; S.trip = { id, line, mode, cat, headsign, agency, stops: null }; renderPanel();
   try {
     let d;
     try { d = await gql(`query($id: String!) { trip(id: $id) { tripGeometry { points } stoptimes { stop { name lat lon } } } }`, { id }); }
@@ -396,21 +402,25 @@ async function selectTrip(id, line, mode, cat, headsign, originId) {
     }
     renderPanel();
   } catch (e) { if (S.trip && S.trip.id === id) { S.tripErr = e.message; renderPanel(); } }
-  if ((mode === "bus" || mode === "trolley") && cat === "city" && S.trip && S.trip.id === id) { await loadLiveVehicles(); vehicleTimer = setInterval(loadLiveVehicles, 10000); }
+  if (GPS_VEHICLES[mode] && cat === "city" && (mode !== "bus" || /tallinn|tlt/i.test(agency || "")) && S.trip && S.trip.id === id) { await loadLiveVehicles(); vehicleTimer = setInterval(loadLiveVehicles, 10000); }
 }
 async function loadLiveVehicles() {
-  if (!S.trip || !["bus", "trolley"].includes(S.trip.mode) || S.trip.cat !== "city") return;
+  if (!S.trip || !GPS_VEHICLES[S.trip.mode] || S.trip.cat !== "city") return;
+  if (S.trip.mode === "bus" && !/tallinn|tlt/i.test(S.trip.agency || "")) {
+    S.vehiclesErr = "Selle bussiliini GPS-voog pole ühendatud."; S.vehiclesLoaded = true; renderPanel(); return;
+  }
   try {
     const id = S.trip.id;
     const res = await fetch("https://proxy.cors.dev/https://transport.tallinn.ee/gps.txt", { cache: "no-store" });
     if (!res.ok) throw new Error(`GPS-teenus vastas koodiga ${res.status}`);
-    const vehicleType = S.trip.mode === "trolley" ? "1" : "2";
-    const rows = (await res.text()).trim().split(/\r?\n/).map(row => row.split(",")).filter(c => c.length >= 7 && c[0].trim() === vehicleType && c[1].trim() === S.trip.line.trim());
+    const vehicleType = GPS_VEHICLES[S.trip.mode].feedType;
+    const routeLine = normalizeVehicleLine(S.trip.line);
+    const rows = (await res.text()).trim().split(/\r?\n/).map(row => row.split(",")).filter(c => c.length >= 7 && c[0].trim() === vehicleType && normalizeVehicleLine(c[1]) === routeLine);
     if (!S.trip || S.trip.id !== id) return;
     S.vehicles = rows.map(c => ({ lat: Number(c[3])/1e6, lon: Number(c[2])/1e6, id: c[6], destination: c[9] || "" })).filter(v => Number.isFinite(v.lat) && Number.isFinite(v.lon));
     S.vehiclesErr = null; S.vehiclesLoaded = true; live.eachLayer(layer => { if (layer.options && layer.options.vehicleMarker) live.removeLayer(layer); });
-    const vehicleName = S.trip.mode === "trolley" ? "Troll" : "Buss", vehicleIcon = S.trip.mode === "trolley" ? "🚎" : "🚌";
-    S.vehicles.forEach(v => L.marker([v.lat,v.lon], { vehicleMarker:true, icon:L.divIcon({className:"",html:`<span class="vehicle-marker">${vehicleIcon}</span>`,iconSize:[30,30],iconAnchor:[15,15]}) }).bindTooltip(`${vehicleName} ${esc(S.trip.line)}${v.destination ? " · " + esc(v.destination) : ""}`).addTo(live));
+    const vehicle = GPS_VEHICLES[S.trip.mode];
+    S.vehicles.forEach(v => L.marker([v.lat,v.lon], { vehicleMarker:true, icon:L.divIcon({className:"",html:`<span class="vehicle-marker">${vehicle.icon}</span>`,iconSize:[30,30],iconAnchor:[15,15]}) }).bindTooltip(`${vehicle.name} ${esc(S.trip.line)}${v.destination ? " · " + esc(v.destination) : ""}`).addTo(live));
     renderPanel();
   } catch (e) { S.vehiclesErr = e.message; S.vehiclesLoaded = true; renderPanel(); }
 }

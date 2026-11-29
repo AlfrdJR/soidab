@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sõidab – Eesti ühistransport</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX" crossorigin="anonymous">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
 :root{--bg:#fff;--bg2:#f1f3f5;--fg:#16191d;--mute:#5f6b76;--line:#dde1e5;--primary:#1d4ed8;--c-city:#0b8a7a;--c-county:#c2620a;--c-train:#6d3fd0;--live:#16a34a;color-scheme:light}
@@ -40,8 +41,7 @@ select.sm{width:auto}
 .chip[aria-pressed=true] i{background:currentColor}
 .row2{display:flex;gap:8px;align-items:center}
 .btn{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 12px;font-size:13px}
-.btn.p{background:var(--primary);border-color:var(--primary);color:#fff}
-[data-theme=dark] .btn.p{color:#0b1220}
+.btn.btn-primary{background:var(--primary);border-color:var(--primary);color:#fff}
 #content{flex:1;min-height:0;overflow-y:auto;padding-bottom:24px}
 h2.sec{font-size:14px;margin:0;padding:14px 12px 4px;display:flex;justify-content:space-between;align-items:center}
 .note{padding:8px 12px;font-size:14px;color:var(--mute)}
@@ -98,7 +98,7 @@ ul{list-style:none;margin:0;padding:0}
 .account-card p{margin:0 0 20px;color:var(--mute);font-size:14px}
 .account-close{position:absolute;right:14px;top:14px}
 .account-form{display:grid;gap:12px}
-.account-form[hidden],.account-form [hidden],.account-switch[hidden],#accountLogout[hidden]{display:none}
+.account-form[hidden],.account-form [hidden],.account-switch[hidden],#accountLogout[hidden]{display:none!important}
 .account-form label{display:grid;gap:5px;font-size:13px;font-weight:650}
 .account-form input{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:0 11px;height:42px;width:100%}
 .account-form .btn{height:42px;margin-top:4px}
@@ -121,10 +121,10 @@ ul{list-style:none;margin:0;padding:0}
     <div style="font-size:12px;font-weight:800;letter-spacing:.12em;color:var(--primary);text-transform:uppercase">Sõidab konto</div>
     <h2 id="accountTitle">Tere tulemast</h2>
     <p id="accountLead">Loo konto, et sinu lemmikpeatused oleksid ainult sinu omad ja säiliksid selles arvutis.</p>
-    <form class="account-form" id="accountForm">
-      <label id="accountUsernameLabel">Kasutajanimi<input id="accountUsername" type="text" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" autocomplete="username" required placeholder="nt mari_tee"></label>
-      <label>Parool<input id="accountPassword" type="password" minlength="8" maxlength="128" autocomplete="current-password" required placeholder="Vähemalt 8 märki"></label>
-      <button class="btn p" id="accountSubmit" type="submit">Logi sisse</button>
+    <form class="account-form d-grid gap-3" id="accountForm">
+      <label id="accountUsernameLabel">Kasutajanimi<input class="form-control" id="accountUsername" type="text" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" autocomplete="username" required placeholder="nt mari_tee"></label>
+      <label>Parool<input class="form-control" id="accountPassword" type="password" minlength="8" maxlength="128" autocomplete="current-password" required placeholder="Vähemalt 8 märki"></label>
+      <button class="btn btn-primary" id="accountSubmit" type="submit">Logi sisse</button>
     </form>
     <button class="btn account-switch" id="accountSwitch" type="button">Loo uus konto</button>
     <button class="btn" id="accountLogout" type="button" hidden>Logi välja</button>
@@ -133,14 +133,14 @@ ul{list-style:none;margin:0;padding:0}
   </section>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
-<main>
+<main class="container-fluid p-0">
   <div id="mapwrap">
     <div id="map" role="application" aria-label="Peatuste kaart"></div>
     <button class="btn" id="locate">◎ Minu asukoht</button>
     <div id="zoomhint"><span>Suumi lähemale, et näha kõiki peatusi</span></div>
   </div>
   <section id="panel">
-    <div class="top">
+    <div class="top gap-2">
       <input type="search" id="q" placeholder="Otsi peatust (Viru, Balti jaam, Ülemiste…)" aria-label="Otsi peatust nime järgi" autocomplete="off">
       <div class="chips" id="chips" role="group" aria-label="Filtrid"></div>
       <div class="row2">
@@ -157,8 +157,8 @@ ul{list-style:none;margin:0;padding:0}
 <script>
 "use strict";
 // Lisa siia Supabase projekti URL ja anon/publishable võti. Service role võtit ei tohi brauserisse panna.
-const SUPABASE_URL = "PASTE_SUPABASE_PROJECT_URL_HERE";
-const SUPABASE_ANON_KEY = "PASTE_SUPABASE_PUBLISHABLE_KEY_HERE";
+const SUPABASE_URL = "https://xxlklvflrfpqcreoursv.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_IOvK0klcobuNqaxieCmkBw_pPnTPXol";
 const supabaseClient = window.supabase && SUPABASE_URL.startsWith("https://") && !SUPABASE_URL.includes("PASTE_") && !SUPABASE_ANON_KEY.includes("PASTE_")
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
   : null;

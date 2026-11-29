@@ -122,8 +122,7 @@ ul{list-style:none;margin:0;padding:0}
     <h2 id="accountTitle">Tere tulemast</h2>
     <p id="accountLead">Loo konto, et sinu lemmikpeatused oleksid ainult sinu omad ja säiliksid selles arvutis.</p>
     <form class="account-form" id="accountForm">
-      <label id="accountUsernameLabel">Kasutajanimi<input id="accountUsername" type="text" minlength="3" maxlength="24" autocomplete="username" required placeholder="nt mari_tee"></label>
-      <label id="accountEmailLabel" hidden>E-posti aadress<input id="accountEmail" type="email" autocomplete="email" placeholder="sina@e-post.ee"></label>
+      <label id="accountUsernameLabel">Kasutajanimi<input id="accountUsername" type="text" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" autocomplete="username" required placeholder="nt mari_tee"></label>
       <label>Parool<input id="accountPassword" type="password" minlength="8" maxlength="128" autocomplete="current-password" required placeholder="Vähemalt 8 märki"></label>
       <button class="btn p" id="accountSubmit" type="submit">Logi sisse</button>
     </form>
@@ -206,17 +205,18 @@ function showAccount(mode = "login") {
   accountMode = mode; $("accountError").textContent = ""; $("accountOverlay").hidden = false;
   const signedIn = !!S.user;
   $("accountTitle").textContent = signedIn ? `Tere, ${S.user.username}!` : mode === "register" ? "Loo endale konto" : "Tere tulemast tagasi";
-  $("accountLead").textContent = signedIn ? "Sinu lemmikpeatused on seotud sinu kontoga." : supabaseClient ? "Salvesta lemmikpeatused oma kontole. Kasuta sisselogimiseks e-posti aadressi." : "Salvesta lemmikpeatused oma kontole.";
+  $("accountLead").textContent = signedIn ? "Sinu lemmikpeatused on seotud sinu kontoga." : "Salvesta lemmikpeatused oma kontole. Sisselogimiseks piisab kasutajanimest ja paroolist.";
   $("accountForm").hidden = signedIn; $("accountSwitch").hidden = signedIn; $("accountLogout").hidden = !signedIn;
   $("accountSubmit").textContent = mode === "register" ? "Loo konto" : "Logi sisse";
   $("accountSwitch").textContent = mode === "register" ? "Mul on juba konto" : "Loo uus konto";
   $("accountPassword").autocomplete = mode === "register" ? "new-password" : "current-password";
-  $("accountUsernameLabel").hidden = !!supabaseClient && mode !== "register";
-  $("accountUsername").required = !supabaseClient || mode === "register";
-  $("accountEmailLabel").hidden = !supabaseClient;
-  $("accountEmail").required = !!supabaseClient;
+  $("accountUsernameLabel").hidden = false;
+  $("accountUsername").required = true;
   $("accountFoot").textContent = supabaseClient ? "Konto ja lemmikpeatused salvestatakse Supabase’i andmebaasi." : "Kohalikus režiimis salvestatakse konto ja lemmikud SQLite’i andmebaasi.";
-  if (!signedIn) setTimeout(() => $(supabaseClient ? "accountEmail" : "accountUsername").focus(), 0);
+  if (!signedIn) setTimeout(() => $("accountUsername").focus(), 0);
+}
+function authEmailForUsername(username) {
+  return `${username.trim().toLowerCase()}@users.noreply.github.com`;
 }
 async function loadSupabaseFavorites() {
   const { data, error } = await supabaseClient.from("favorites")
@@ -261,13 +261,13 @@ async function submitAccount(e) {
   const submit = $("accountSubmit"); submit.disabled = true;
   try {
     if (supabaseClient) {
-      const email = $("accountEmail").value.trim();
+      const email = authEmailForUsername(username);
       let result;
       if (accountMode === "register") {
-        result = await supabaseClient.auth.signUp({ email, password, options: { data: { username }, emailRedirectTo: location.href.split("#")[0] } });
+        result = await supabaseClient.auth.signUp({ email, password, options: { data: { username } } });
         if (result.error) throw result.error;
         if (!result.data.session) {
-          $("accountError").textContent = "Konto loodi. Kinnita e-postile saadetud link ja logi siis sisse.";
+          $("accountError").textContent = "Konto loodi. Kui sisselogimine ei õnnestu, peab Supabase’i seadetes e-posti kinnituse välja lülitama.";
           return;
         }
       } else {

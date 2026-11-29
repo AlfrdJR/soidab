@@ -19,9 +19,9 @@ const SUPABASE_ANON_KEY = "PASTE_SUPABASE_PUBLISHABLE_KEY_HERE";
 
 Publishable/anon võti on brauserirakenduse jaoks mõeldud avalik võti. Ära pane HTML-i `service_role` ega secret võtit; lemmikute privaatsust kaitsevad andmebaasi RLS reeglid.
 
-### 3. Luba e-posti sisselogimine
+### 3. Lülita e-posti kinnitus välja
 
-Supabase **Authentication → URL Configuration** lehel määra Site URL GitHub Pagesi aadressiks ja lisa sama aadress Redirect URLs nimekirja, näiteks `https://alfrdjr.github.io/soidab/`. E-posti kinnitamine võib jääda sisse; uue konto loomisel tuleb e-postis olev link avada.
+Rakendus küsib inimeselt ainult kasutajanime ja parooli. Supabase Authi jaoks teisendatakse kasutajanimi taustal sisemiseks sisselogimistunnuseks; päris e-posti aadressi rakendus ei küsi. Supabase'i **Authentication → Sign In / Providers → Email** seadetes lülita **Confirm email** välja. Nii ei saadeta kinnituskirja ning konto saab kohe sisse logida. Kuna päris e-posti pole, ei saa ununenud parooli e-kirjaga taastada.
 
 ### 4. Avalda GitHub Pagesiga
 

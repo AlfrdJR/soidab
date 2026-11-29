@@ -211,14 +211,12 @@ async function loadStops() {
   refreshAll(); loadBase();
 }
 function toMode(m) { m = (m || "").toUpperCase(); return m === "RAIL" || m === "SUBWAY" ? "train" : m === "TRAM" ? "tram" : m === "TROLLEYBUS" ? "trolley" : m === "FERRY" ? "ferry" : "bus"; }
-// Linna/maaliini eristus on heuristika (operaator + liini number); muuda vajadusel siin.
-function toCat(mode, agency, short) {
+// Linna- ja maaliinide eristus käib vedaja nime järgi.
+function toCat(mode, agency) {
   if (mode === "train") return "train";
   if (mode === "tram" || mode === "trolley") return "city";
   if (mode === "ferry") return "county";
-  if (agency) return /linnatransp|linnaliin|tallinna (linna)?trans|tartu (linna)?trans|p[äa]rnu (linna)?trans|city/i.test(agency) ? "city" : "county";
-  if (short && /^\d{1,2}[A-Za-z]?$/.test(short.trim())) return "city";
-  return "county";
+  return agency && /linnatransp|linnaliin|tallinna (linna)?trans|tartu (linna)?trans|p[äa]rnu (linna)?trans|city/i.test(agency) ? "city" : "county";
 }
 function mapST(st, i) {
   const r = st.trip && st.trip.route, mode = toMode(r && r.mode), agency = r && r.agency && r.agency.name;
@@ -227,7 +225,7 @@ function mapST(st, i) {
   return {
     id: ((r && r.gtfsId) || "") + sched + i, tripId: st.trip && st.trip.gtfsId, line: ((r && (r.shortName || r.longName)) || "?").trim(),
     headsign: (st.headsign || (st.trip && st.trip.tripHeadsign) || (r && r.longName) || "").trim(),
-    mode, cat: toCat(mode, agency, r && r.shortName), agency, ts: act, sched, rt: !!st.realtime,
+    mode, cat: toCat(mode, agency), agency, ts: act, sched, rt: !!st.realtime,
     delay: st.realtime ? st.realtimeDeparture - st.scheduledDeparture : 0, cancelled: st.realtimeState === "CANCELED",
   };
 }

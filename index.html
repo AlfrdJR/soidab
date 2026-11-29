@@ -211,12 +211,14 @@ async function loadStops() {
   refreshAll(); loadBase();
 }
 function toMode(m) { m = (m || "").toUpperCase(); return m === "RAIL" || m === "SUBWAY" ? "train" : m === "TRAM" ? "tram" : m === "TROLLEYBUS" ? "trolley" : m === "FERRY" ? "ferry" : "bus"; }
-// Linna- ja maaliinide eristus käib vedaja nime järgi.
-function toCat(mode, agency) {
+// Linna/maaliini eristus kasutab vedaja nime ja vajadusel lühikest liininumbrit.
+function toCat(mode, agency, short) {
   if (mode === "train") return "train";
   if (mode === "tram" || mode === "trolley") return "city";
   if (mode === "ferry") return "county";
-  return agency && /linnatransp|linnaliin|tallinna (linna)?trans|tartu (linna)?trans|p[äa]rnu (linna)?trans|city/i.test(agency) ? "city" : "county";
+  if (agency && /linnatransp|linnaliin|tallinna (linna)?trans|tartu (linna)?trans|p[äa]rnu (linna)?trans|city/i.test(agency)) return "city";
+  if (short && /^\d{1,2}[A-Za-z]?$/.test(short.trim())) return "city";
+  return "county";
 }
 function mapST(st, i) {
   const r = st.trip && st.trip.route, mode = toMode(r && r.mode), agency = r && r.agency && r.agency.name;
@@ -225,7 +227,7 @@ function mapST(st, i) {
   return {
     id: ((r && r.gtfsId) || "") + sched + i, tripId: st.trip && st.trip.gtfsId, line: ((r && (r.shortName || r.longName)) || "?").trim(),
     headsign: (st.headsign || (st.trip && st.trip.tripHeadsign) || (r && r.longName) || "").trim(),
-    mode, cat: toCat(mode, agency), agency, ts: act, sched, rt: !!st.realtime,
+    mode, cat: toCat(mode, agency, r && r.shortName), agency, ts: act, sched, rt: !!st.realtime,
     delay: st.realtime ? st.realtimeDeparture - st.scheduledDeparture : 0, cancelled: st.realtimeState === "CANCELED",
   };
 }
@@ -246,7 +248,7 @@ function loadSearchDeps(query, results) {
   if (!filtersActive() || S.searchDepsQuery === query) return;
   S.searchDepsQuery = query; S.searchDepsLoading = true; S.searchDepsError = null;
   const request = ++searchRequest;
-  fetchDeps(results.map((x) => x.s.id), 20, 28800).then((deps) => {
+  fetchDeps(results.map((x) => x.s.id), 6, 10800).then((deps) => {
     if (request !== searchRequest) return;
     S.searchDeps = deps; S.searchDepsLoading = false; renderPanel();
   }).catch((error) => {
@@ -259,9 +261,7 @@ function loadSearchDeps(query, results) {
 const filtersActive = () => S.filters.categories.length || S.filters.modes.length || S.filters.line.trim();
 function applyF(deps) {
   const f = S.filters, q = f.line.trim().toLowerCase();
-  const categoryMatches = (category) => !f.categories.length || f.categories.some((selected) =>
-    selected === "city" ? category === "city" || category === "train" : category === selected);
-  return deps.filter((d) => categoryMatches(d.cat) && (!f.modes.length || f.modes.includes(d.mode)) && (!q || d.line.toLowerCase().startsWith(q) || d.headsign.toLowerCase().includes(q)));
+  return deps.filter((d) => (!f.categories.length || f.categories.includes(d.cat)) && (!f.modes.length || f.modes.includes(d.mode)) && (!q || d.line.toLowerCase().startsWith(q) || d.headsign.toLowerCase().includes(q)));
 }
 function renderChips() {
   const chip = (kind, key, label, col, dot) => `<button class="chip" data-k="${kind}" data-v="${key}" aria-pressed="${S.filters[kind].includes(key)}" style="--c:${col}">${dot ? "<i></i>" : ""}${label}</button>`;
@@ -269,7 +269,7 @@ function renderChips() {
     Object.keys(MODE).map((m) => chip("modes", m, MODE[m], "var(--fg)", false)).join("");
   $("reset").hidden = !filtersActive();
 }
-function setFilters() { store.set("filters", S.filters); renderChips(); renderPanel(); loadBase(); loadNearby(); drawHot(); }
+function setFilters() { store.set("filters", S.filters); renderChips(); renderPanel(); loadBase(); if (!S.nearby) loadNearby(); drawHot(); }
 $("chips").addEventListener("click", (e) => {
   const b = e.target.closest(".chip"); if (!b) return;
   const arr = S.filters[b.dataset.k], v = b.dataset.v, i = arr.indexOf(v);
@@ -435,7 +435,7 @@ async function loadNearby() {
     const cand = S.stops.filter((s) => Math.abs(s.lat - lat) <= dLat && Math.abs(s.lon - lon) <= dLon)
       .map((s) => ({ stop: s, distance: dist(lat, lon, s.lat, s.lon) })).filter((c) => c.distance <= S.radius)
       .sort((a, b) => a.distance - b.distance).slice(0, 30);
-    const deps = await fetchDeps(cand.map((c) => c.stop.id), 20, 28800);
+    const deps = await fetchDeps(cand.map((c) => c.stop.id), 6, 10800);
     S.nearby = cand.map((c) => ({ ...c, deps: deps[c.stop.id] || [] })).filter((c) => c.deps.length);
     S.nearbyErr = null;
   } catch (e) { S.nearbyErr = e.message; }
@@ -443,7 +443,7 @@ async function loadNearby() {
 }
 async function loadFavDeps() {
   if (!S.favs.length) return;
-  try { S.favDeps = await fetchDeps(S.favs.map((f) => f.id), 20, 28800); renderPanel(); drawHot(); } catch {}
+  try { S.favDeps = await fetchDeps(S.favs.map((f) => f.id), 6, 10800); renderPanel(); drawHot(); } catch {}
 }
 async function loadDetail() {
   if (!S.selected) return;

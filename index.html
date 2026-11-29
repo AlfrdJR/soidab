@@ -97,6 +97,7 @@ const S = {
   searchDeps: {}, searchDepsQuery: null, searchDepsLoading: false, searchDepsError: null,
   trip: null, tripErr: null, tripReturnSelected: null, tripReturnHasDetail: false, vehicles: [], vehiclesErr: null, vehiclesLoaded: false,
 };
+if (Array.isArray(S.filters.categories) && S.filters.categories.length > 1) S.filters.categories = S.filters.categories.slice(-1);
 const $ = (id) => document.getElementById(id);
 let accountMode = "login", toastTimer = null;
 function showToast(message) { const el = $("toast"); el.textContent = message; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 3500); }
@@ -273,7 +274,9 @@ function setFilters() { store.set("filters", S.filters); renderChips(); renderPa
 $("chips").addEventListener("click", (e) => {
   const b = e.target.closest(".chip"); if (!b) return;
   const arr = S.filters[b.dataset.k], v = b.dataset.v, i = arr.indexOf(v);
-  i < 0 ? arr.push(v) : arr.splice(i, 1); setFilters();
+  if (b.dataset.k === "categories") S.filters.categories = i < 0 ? [v] : [];
+  else i < 0 ? arr.push(v) : arr.splice(i, 1);
+  setFilters();
 });
 $("line").addEventListener("input", (e) => { S.filters.line = e.target.value; store.set("filters", S.filters); $("reset").hidden = !filtersActive(); renderPanel(); drawHot(); });
 $("reset").addEventListener("click", () => { S.filters = { categories: [], modes: [], line: "" }; $("line").value = ""; setFilters(); });

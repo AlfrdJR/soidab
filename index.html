@@ -58,6 +58,7 @@
 // Lisa siia Supabase projekti URL ja anon/publishable võti. Service role võtit ei tohi brauserisse panna.
 const SUPABASE_URL = "https://xxlklvflrfpqcreoursv.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_IOvK0klcobuNqaxieCmkBw_pPnTPXol";
+const SUPABASE_PROJECT_REF = "xxlklvflrfpqcreoursv";
 const supabaseClient = window.supabase && SUPABASE_URL.startsWith("https://") && !SUPABASE_URL.includes("PASTE_") && !SUPABASE_ANON_KEY.includes("PASTE_")
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
   : null;
@@ -115,7 +116,7 @@ function showAccount(mode = "login") {
   if (!signedIn) setTimeout(() => $("accountUsername").focus(), 0);
 }
 function authEmailForUsername(username) {
-  return `${username.trim().toLowerCase()}@users.noreply.github.com`;
+  return `${username.trim().toLowerCase()}.soidab.${SUPABASE_PROJECT_REF}@outlook.com`;
 }
 async function loadSupabaseFavorites() {
   const { data, error } = await supabaseClient.from("favorites")

@@ -4,6 +4,8 @@ Eesti ühistranspordi peatuste veebirakendus. Internetis kasutab see Supabase Au
 
 Kujundus kasutab Bootstrap 5.3.9 raamistikku CDN-i kaudu. Bootstrap annab lehele paigutuse ja vormiklassid (`container-fluid`, `d-grid`, `form-control`, `btn-primary`); kaardi ja peatuste vaate detailid kasutavad lisaks rakenduse enda CSS-i.
 
+Rakenduse enda stiilid asuvad eraldi `styles.css` failis. Bootstrap laetakse esimesena ning `styles.css` sisaldab lehe värve, kaardi/peatuste kujundust ja Bootstrapile kohandatud vormistiile.
+
 ## Supabase'i ja GitHub Pagesi seadistamine
 
 ### 1. Loo Supabase'i projekt

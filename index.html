@@ -6,119 +6,18 @@
 <title>Sõidab – Eesti ühistransport</title>
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX" crossorigin="anonymous">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<style>
-:root{--bg:#fff;--bg2:#f1f3f5;--fg:#16191d;--mute:#5f6b76;--line:#dde1e5;--primary:#1d4ed8;--c-city:#0b8a7a;--c-county:#c2620a;--c-train:#6d3fd0;--live:#16a34a;color-scheme:light}
-[data-theme=dark]{--bg:#1b2026;--bg2:#252c34;--fg:#e8ecef;--mute:#9aa6b2;--line:#323b45;--primary:#6ea0ff;--c-city:#14b8a6;--c-county:#f59e0b;--c-train:#a78bfa;color-scheme:dark}
-*{box-sizing:border-box}
-html,body{height:100%;margin:0}
-body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--fg);display:flex;flex-direction:column;height:100dvh;overscroll-behavior:none}
-button{font:inherit;color:inherit;cursor:pointer}
-button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
-header{height:48px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 12px;border-bottom:1px solid var(--line)}
-.logo{display:flex;align-items:center;gap:8px;font-weight:800;font-size:18px;letter-spacing:-.02em}
-.logo i{font-style:normal;display:grid;place-items:center;width:28px;height:28px;border-radius:6px;background:var(--primary);color:#fff;font-weight:900}
-[data-theme=dark] .logo i{color:#0b1220}
-.ibtn{border:0;background:transparent;width:36px;height:36px;border-radius:8px;font-size:18px}
-.ibtn:hover,.btn:hover{background:var(--bg2)}
-main{flex:1;min-height:0;display:flex;flex-direction:column}
-#mapwrap{position:relative;height:36dvh;flex:none}
-#map{height:100%;width:100%}
-#locate{position:absolute;left:8px;top:8px;z-index:500;box-shadow:0 1px 4px #0004;background:var(--bg)}
-#zoomhint{position:absolute;top:8px;left:0;right:0;z-index:500;text-align:center;pointer-events:none;display:none}
-#zoomhint span{background:var(--bg);padding:3px 12px;border-radius:99px;font-size:12px;box-shadow:0 1px 4px #0004}
-#panel{flex:1;min-height:0;display:flex;flex-direction:column;border-top:1px solid var(--line)}
-.top{padding:12px;border-bottom:1px solid var(--line);display:grid;gap:8px}
-input[type=search],input[type=text],select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:0 10px;height:40px;width:100%}
-input.sm,select.sm{height:32px;font-size:13px}
-select.sm{width:auto}
-.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -12px;padding:0 12px}
-.chips::-webkit-scrollbar{display:none}
-.sep{width:1px;background:var(--line);flex:none}
-.chip{flex:none;height:32px;padding:0 12px;border-radius:99px;border:1.5px solid color-mix(in oklab,var(--c) 45%,transparent);background:transparent;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:6px}
-.chip i{width:9px;height:9px;border-radius:99px;background:var(--c)}
-.chip[aria-pressed=true]{background:var(--c);border-color:var(--c);color:#fff}
-[data-theme=dark] .chip[aria-pressed=true]{color:#111}
-.chip[aria-pressed=true] i{background:currentColor}
-.row2{display:flex;gap:8px;align-items:center}
-.btn{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 12px;font-size:13px}
-.btn.btn-primary{background:var(--primary);border-color:var(--primary);color:#fff}
-#content{flex:1;min-height:0;overflow-y:auto;padding-bottom:24px}
-h2.sec{font-size:14px;margin:0;padding:14px 12px 4px;display:flex;justify-content:space-between;align-items:center}
-.note{padding:8px 12px;font-size:14px;color:var(--mute)}
-.err{color:#dc2626}
-.box{margin:4px 12px;padding:12px;border-radius:10px;background:var(--bg2);font-size:14px}
-.card{border-bottom:1px solid var(--line);padding:10px 12px}
-.card-h{display:flex;gap:8px;align-items:flex-start}
-.card-h .t{flex:1;min-width:0;text-align:left;background:none;border:0;padding:0}
-.card-h h3{margin:0;font-size:16px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sub{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.star{font-size:20px;line-height:1;color:var(--mute)}
-.star[aria-pressed=true]{color:#eab308}
-ul{list-style:none;margin:0;padding:0}
-.dep{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid color-mix(in oklab,var(--line) 60%,transparent)}
-.dep.pick{width:100%;text-align:left;background:none;border-left:0;border-right:0;color:inherit}
-.dep.pick:hover{background:var(--bg2)}
-.dep:first-child{border-top:0}
-.badge{min-width:54px;padding:4px 6px;border-radius:6px;background:var(--col);color:#fff;font-weight:700;font-size:14px;text-align:center;white-space:nowrap}
-[data-theme=dark] .badge{color:#111}
-.route-stops{list-style:none;margin:0;padding:8px 12px 18px}
-.route-stop{position:relative;display:flex;align-items:center;gap:12px;min-height:44px;padding:4px 0}
-.route-stop:not(:last-child)::before{content:"";position:absolute;left:13px;top:30px;bottom:-14px;width:2px;background:var(--line)}
-.route-stop-no{position:relative;z-index:1;display:grid;place-items:center;flex:none;width:28px;height:28px;border:2px solid var(--bg);border-radius:50%;background:var(--primary);color:#fff;font-size:12px;font-weight:800;box-shadow:0 0 0 1px var(--primary)}
-[data-theme=dark] .route-stop-no{color:#111}
-.route-stop-name{font-size:14px;line-height:1.25}
-.route-map-number{display:grid;place-items:center;width:28px;height:28px;border:2px solid #fff;border-radius:50%;background:#1d4ed8;color:#fff;font-size:12px;font-weight:800;box-shadow:0 1px 5px #0008}
-.late-time{color:#b91c1c;font-weight:750;font-style:normal}
-[data-theme=dark] .late-time{color:#fca5a5}
-.hs{flex:1;min-width:0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tm{text-align:right;line-height:1.2;flex:none}
-.tm b{font-size:16px;font-variant-numeric:tabular-nums}
-.tm small{display:flex;gap:4px;justify-content:flex-end;align-items:center;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
-.live{width:8px;height:8px;border-radius:99px;background:var(--live);animation:pl 2s infinite}
-@keyframes pl{0%{box-shadow:0 0 0 0 #16a34a80}80%,100%{box-shadow:0 0 0 6px #16a34a00}}
-.x{text-decoration:line-through;opacity:.5}
-.detail-h{position:sticky;top:0;background:var(--bg);display:flex;align-items:center;gap:4px;padding:8px;border-bottom:1px solid var(--line);z-index:5}
-.detail-h h2{margin:0;font-size:18px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.res{display:flex;width:100%;gap:8px;align-items:center;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:10px 12px}
-.res:hover{background:var(--bg2)}
-.pin{display:block;width:22px;height:22px;margin:3px;border-radius:99px;background:var(--pin);border:3px solid #fff;box-shadow:0 1px 5px #0007}
-.pin.sel{width:28px;height:28px;margin:0;outline:3px solid color-mix(in oklab,var(--pin) 40%,transparent)}
-.pin.fav{box-shadow:0 0 0 3px #eab308,0 1px 5px #0007}
-.me{display:block;width:18px;height:18px;border-radius:99px;background:#2563eb;border:3px solid #fff;animation:pm 2.4s infinite}
-@keyframes pm{0%{box-shadow:0 0 0 0 #2563eb80}80%,100%{box-shadow:0 0 0 14px #2563eb00}}
-[data-theme=dark] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.9) saturate(.8)}
-[data-theme=dark] .leaflet-container{background:#1b2026}
-@media(min-width:1024px){main{flex-direction:row-reverse}#mapwrap{height:auto;flex:1}#panel{flex:none;width:440px;border-top:0;border-right:1px solid var(--line)}}
-@media(prefers-reduced-motion:reduce){.live,.me{animation:none}}
-.header-actions{display:flex;align-items:center;gap:6px}
-.account-overlay{position:fixed;inset:0;z-index:2000;display:grid;place-items:center;padding:18px;background:#0f172a99;backdrop-filter:blur(5px)}
-.account-overlay[hidden]{display:none}
-.account-card{position:relative;width:min(100%,420px);padding:26px;border:1px solid var(--line);border-radius:20px;background:var(--bg);box-shadow:0 24px 80px #0004}
-.account-card h2{margin:4px 0 6px;font-size:24px;letter-spacing:-.03em}
-.account-card p{margin:0 0 20px;color:var(--mute);font-size:14px}
-.account-close{position:absolute;right:14px;top:14px}
-.account-form{display:grid;gap:12px}
-.account-form[hidden],.account-form [hidden],.account-switch[hidden],#accountLogout[hidden]{display:none!important}
-.account-form label{display:grid;gap:5px;font-size:13px;font-weight:650}
-.account-form input{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:0 11px;height:42px;width:100%}
-.account-form .btn{height:42px;margin-top:4px}
-.account-switch{margin-top:12px;width:100%;height:38px}
-.account-error{min-height:20px;margin-top:10px;color:#dc2626;font-size:13px}
-.account-foot{margin-top:14px;color:var(--mute);font-size:12px;line-height:1.45}
-.toast{position:fixed;left:50%;bottom:18px;z-index:2100;transform:translateX(-50%);padding:10px 14px;border-radius:10px;background:#172033;color:#fff;box-shadow:0 5px 20px #0003;font-size:13px}
-.toast[hidden]{display:none}
-</style>
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header>
   <div class="logo"><i>S</i>Sõidab</div>
   <button class="ibtn" id="theme" aria-label="Vaheta teemat">☾</button>
 </header>
-<div style="position:absolute;right:52px;top:8px;z-index:2"><button class="btn" id="account">Logi sisse</button></div>
+<div class="account-position"><button class="btn" id="account">Logi sisse</button></div>
 <div class="account-overlay" id="accountOverlay" hidden>
   <section class="account-card" role="dialog" aria-modal="true" aria-labelledby="accountTitle">
     <button class="ibtn account-close" id="accountClose" aria-label="Sulge">×</button>
-    <div style="font-size:12px;font-weight:800;letter-spacing:.12em;color:var(--primary);text-transform:uppercase">Sõidab konto</div>
+    <div class="account-kicker">Sõidab konto</div>
     <h2 id="accountTitle">Tere tulemast</h2>
     <p id="accountLead">Loo konto, et sinu lemmikpeatused oleksid ainult sinu omad ja säiliksid selles arvutis.</p>
     <form class="account-form d-grid gap-3" id="accountForm">
@@ -430,7 +329,7 @@ function card(stop, distance, deps, loading) {
   const now = Date.now(), f = isFav(stop.id);
   return `<article class="card"><div class="card-h"><button class="t" data-open="${esc(stop.id)}"><h3>${esc(stop.name)}</h3><div class="sub">${esc(meta) || "&nbsp;"}</div></button>
     <button class="ibtn star" data-fav="${esc(stop.id)}" aria-pressed="${f}" aria-label="${f ? "Eemalda lemmikutest" : "Lisa lemmikuks"}: ${esc(stop.name)}">${f ? "★" : "☆"}</button></div>
-    ${deps.length ? `<ul>${deps.slice(0, 3).map((d) => depRow(d, now, stop.id)).join("")}</ul>` : `<p class="note" style="padding:8px 0">${loading ? "Laen väljumisi…" : "Lähitundidel selle filtriga väljumisi pole."}</p>`}</article>`;
+    ${deps.length ? `<ul>${deps.slice(0, 3).map((d) => depRow(d, now, stop.id)).join("")}</ul>` : `<p class="note departure-note">${loading ? "Laen väljumisi…" : "Lähitundidel selle filtriga väljumisi pole."}</p>`}</article>`;
 }
 const stopById = (id) => (S.stops && S.stops.find((s) => s.id === id)) || S.favs.find((f) => f.id === id) || (S.nearby || []).map((n) => n.stop).find((s) => s.id === id);
 
@@ -439,15 +338,15 @@ function renderPanel() {
   const q = S.query.trim();
   if (S.trip) {
     const t = S.trip;
-    el.innerHTML = `<div class="detail-h"><button class="ibtn" data-trip-back aria-label="Tagasi">←</button><div style="flex:1;min-width:0"><h2>${esc(t.mode ? MODE[t.mode] : "Liin")} ${esc(t.line)} · ${esc(t.headsign)}</h2><div class="sub">Marsruut ja reaalaja asukohad</div></div></div>
+    el.innerHTML = `<div class="detail-h"><button class="ibtn" data-trip-back aria-label="Tagasi">←</button><div class="flex-grow-truncate"><h2>${esc(t.mode ? MODE[t.mode] : "Liin")} ${esc(t.line)} · ${esc(t.headsign)}</h2><div class="sub">Marsruut ja reaalaja asukohad</div></div></div>
       <p class="note">${S.tripErr ? esc(S.tripErr) : t.stops ? `${t.stops.length} peatust marsruudil` : "Laen marsruuti…"}</p>
-      ${t.mode === "bus" && t.cat === "city" ? (S.vehiclesErr ? `<p class="note">Bussi asukohti ei saa laadida: ${esc(S.vehiclesErr)}</p>` : `<p class="note"><span class="live" style="display:inline-block;vertical-align:middle;margin-right:6px"></span>${S.vehicles.length ? `${S.vehicles.length} Tallinna liini ${esc(t.line)} sõidukit kaardil · uuendatakse iga 10 s` : "Otsin liini bussi asukohta…"}</p>`) : `<p class="note">${t.mode === "bus" ? "Selle maaliini bussi GPS-asukoht pole saadaval." : "Selle transpordiliigi sõiduki GPS-asukoht pole saadaval."} Väljumisajad on Peatus.ee reaalajas.</p>`}
+      ${t.mode === "bus" && t.cat === "city" ? (S.vehiclesErr ? `<p class="note">Bussi asukohti ei saa laadida: ${esc(S.vehiclesErr)}</p>` : `<p class="note"><span class="live live-inline"></span>${S.vehicles.length ? `${S.vehicles.length} Tallinna liini ${esc(t.line)} sõidukit kaardil · uuendatakse iga 10 s` : "Otsin liini bussi asukohta…"}</p>`) : `<p class="note">${t.mode === "bus" ? "Selle maaliini bussi GPS-asukoht pole saadaval." : "Selle transpordiliigi sõiduki GPS-asukoht pole saadaval."} Väljumisajad on Peatus.ee reaalajas.</p>`}
       ${t.stops ? `<ol class="route-stops" aria-label="Marsruudi peatused">${t.stops.map((st,i)=>`<li class="route-stop"><span class="route-stop-no">${i+1}</span><span class="route-stop-name">${esc(st.name)}</span></li>`).join("")}</ol>` : ""}`;
   } else if (S.selected) {
     const s = S.selected, f = isFav(s.id), deps = applyF(S.detail || []);
-    el.innerHTML = `<div class="detail-h"><button class="ibtn" data-back aria-label="Tagasi">←</button><div style="flex:1;min-width:0"><h2>${esc(s.name)}</h2><div class="sub">${esc([s.desc, s.code ? "peatus " + s.code : null].filter(Boolean).join(" · ") || "Peatus")}</div></div>
+    el.innerHTML = `<div class="detail-h"><button class="ibtn" data-back aria-label="Tagasi">←</button><div class="flex-grow-truncate"><h2>${esc(s.name)}</h2><div class="sub">${esc([s.desc, s.code ? "peatus " + s.code : null].filter(Boolean).join(" · ") || "Peatus")}</div></div>
       <button class="ibtn star" data-fav="${esc(s.id)}" aria-pressed="${f}" aria-label="${f ? "Eemalda lemmikutest" : "Lisa lemmikuks"}">${f ? "★" : "☆"}</button></div>
-      <div style="padding:0 12px">${S.detailErr ? `<p class="note err" role="alert">Väljumisi ei õnnestunud laadida: ${esc(S.detailErr)}</p>` : S.detail === null ? '<p class="note">Laen väljumisi…</p>' : deps.length === 0 ? `<p class="note">${filtersActive() ? "Valitud filtritega ei ole järgmise 8 tunni jooksul väljumisi. Tühista filtrid, et näha kõiki." : "Järgmise 8 tunni jooksul väljumisi pole."}</p>` : `<ul>${deps.slice(0, 40).map((d) => depRow(d, Date.now(), s.id)).join("")}</ul>`}</div>`;
+      <div class="stop-departures">${S.detailErr ? `<p class="note err" role="alert">Väljumisi ei õnnestunud laadida: ${esc(S.detailErr)}</p>` : S.detail === null ? '<p class="note">Laen väljumisi…</p>' : deps.length === 0 ? `<p class="note">${filtersActive() ? "Valitud filtritega ei ole järgmise 8 tunni jooksul väljumisi. Tühista filtrid, et näha kõiki." : "Järgmise 8 tunni jooksul väljumisi pole."}</p>` : `<ul>${deps.slice(0, 40).map((d) => depRow(d, Date.now(), s.id)).join("")}</ul>`}</div>`;
   } else if (q.length >= 2) {
     if (!S.stops) { el.innerHTML = `<p class="note ${S.stopsErr ? "err" : ""}">${esc(S.stopsErr || "Laen peatuste nimekirja…")}</p>`; return; }
     const tokens = norm(q).split(/\s+/).filter(Boolean), nq = norm(q);
@@ -455,13 +354,13 @@ function renderPanel() {
       s, score: s.norm === nq ? 0 : s.norm.startsWith(nq) ? 1 : s.norm.split(/\s+/).some((w) => w.startsWith(tokens[0])) ? 2 : 3,
       d: S.pos ? dist(S.pos.lat, S.pos.lon, s.lat, s.lon) : 0,
     })).sort((a, b) => a.score - b.score || a.d - b.d || a.s.name.length - b.s.name.length).slice(0, 25);
-    el.innerHTML = res.length ? res.map(({ s, d }) => `<button class="res" data-open="${esc(s.id)}"><span style="flex:1;min-width:0"><span style="display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.name)}</span><span class="sub" style="display:block">${esc([s.desc, s.code ? "peatus " + s.code : null].filter(Boolean).join(" · ")) || "&nbsp;"}</span></span>${S.pos ? `<span class="sub">${fmtDist(d)}</span>` : ""}</button>`).join("") : `<p class="note">„${esc(q)}“ kohta peatusi ei leitud. Proovi lühemat nime.</p>`;
+    el.innerHTML = res.length ? res.map(({ s, d }) => `<button class="res" data-open="${esc(s.id)}"><span class="result-copy"><span class="result-name">${esc(s.name)}</span><span class="sub result-description">${esc([s.desc, s.code ? "peatus " + s.code : null].filter(Boolean).join(" · ")) || "&nbsp;"}</span></span>${S.pos ? `<span class="sub">${fmtDist(d)}</span>` : ""}</button>`).join("") : `<p class="note">„${esc(q)}“ kohta peatusi ei leitud. Proovi lühemat nime.</p>`;
   } else {
     let h = '<h2 class="sec">Lemmikud</h2>';
     h += S.favs.length ? S.favs.map((f) => card(f, null, applyF(S.favDeps[f.id] || []), !(f.id in S.favDeps))).join("") : '<p class="note">Vajuta peatuse juures tärnile, et see siia salvestada.</p>';
     h += `<h2 class="sec">Lähimad peatused${S.pos ? `<select class="sm" id="radius" aria-label="Otsingu raadius">${[300, 500, 800, 1500, 3000].map((r) => `<option value="${r}" ${r === S.radius ? "selected" : ""}>${r >= 1000 ? r / 1000 + " km" : r + " m"}</option>`).join("")}</select>` : ""}</h2>`;
     if (!S.pos) {
-      h += S.geo === "loading" ? '<p class="note">Küsin asukohta…</p>' : `<div class="box"><p style="margin:0">${S.geo === "denied" ? "Asukoha luba on keelatud. Luba see brauseri aadressiriba lukuikooni alt või otsi peatust nime järgi." : "Asukohta ei õnnestunud tuvastada. Otsi peatust nime järgi või liigu kaardil."}</p><button class="btn p" data-geo style="margin-top:8px">Proovi uuesti</button></div>`;
+      h += S.geo === "loading" ? '<p class="note">Küsin asukohta…</p>' : `<div class="box"><p class="box-message">${S.geo === "denied" ? "Asukoha luba on keelatud. Luba see brauseri aadressiriba lukuikooni alt või otsi peatust nime järgi." : "Asukohta ei õnnestunud tuvastada. Otsi peatust nime järgi või liigu kaardil."}</p><button class="btn p geo-retry" data-geo>Proovi uuesti</button></div>`;
     } else if (S.stopsErr) h += `<p class="note err" role="alert">${esc(S.stopsErr)}</p>`;
     else if (S.nearbyErr) h += `<p class="note err" role="alert">Peatuste laadimine ebaõnnestus: ${esc(S.nearbyErr)}</p>`;
     else if (!S.nearby) h += '<p class="note">Laen lähimaid peatusi…</p>';
@@ -529,7 +428,7 @@ async function loadLiveVehicles() {
     if (!S.trip || S.trip.id !== id) return;
     S.vehicles = rows.map(c => ({ lat: Number(c[3])/1e6, lon: Number(c[2])/1e6, id: c[6], destination: c[9] || "" })).filter(v => Number.isFinite(v.lat) && Number.isFinite(v.lon));
     S.vehiclesErr = null; live.eachLayer(layer => { if (layer.options && layer.options.vehicleMarker) live.removeLayer(layer); });
-    S.vehicles.forEach(v => L.marker([v.lat,v.lon], { vehicleMarker:true, icon:L.divIcon({className:"",html:'<span style="display:grid;place-items:center;width:30px;height:30px;border:2px solid white;border-radius:50%;background:#16a34a;color:white;font-size:16px;box-shadow:0 1px 5px #0008">🚌</span>',iconSize:[30,30],iconAnchor:[15,15]}) }).bindTooltip(`Buss ${esc(S.trip.line)}${v.destination ? " · " + esc(v.destination) : ""}`).addTo(live));
+    S.vehicles.forEach(v => L.marker([v.lat,v.lon], { vehicleMarker:true, icon:L.divIcon({className:"",html:'<span class="vehicle-marker">🚌</span>',iconSize:[30,30],iconAnchor:[15,15]}) }).bindTooltip(`Buss ${esc(S.trip.line)}${v.destination ? " · " + esc(v.destination) : ""}`).addTo(live));
     renderPanel();
   } catch (e) { S.vehiclesErr = e.message; renderPanel(); }
 }

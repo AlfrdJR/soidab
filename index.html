@@ -41,7 +41,6 @@
   <section id="panel">
     <div class="top gap-2">
       <input type="search" id="q" placeholder="Otsi peatust (Viru, Balti jaam, Ülemiste…)" aria-label="Otsi peatust nime järgi" autocomplete="off">
-      <div class="chips" id="chips" role="group" aria-label="Filtrid"></div>
       <div class="row2">
         <input type="text" class="sm" id="line" placeholder="Liin või sihtkoht (nt 8, Kopli)" aria-label="Filtreeri liini või sihtkoha järgi">
         <button class="btn" id="reset" hidden>Tühista</button>
@@ -76,7 +75,6 @@ async function soidabRpc(name, args) {
 }
 const API = "https://api.peatus.ee/routing/v1/routers/estonia/index/graphql";
 const TALLINN = [59.437, 24.7536];
-const CAT = { city: "Linnaliinid", county: "Maaliinid", train: "Rongid" };
 const MODE = { bus: "Buss", tram: "Tramm", trolley: "Troll", train: "Rong" };
 const COL = { city: "var(--c-city)", county: "var(--c-county)", train: "var(--c-train)" };
 const MODE_ICON = { bus: "🚌", tram: "🚋", trolley: "🚎", train: "🚆", ferry: "⛴" };
@@ -88,7 +86,7 @@ const store = {
 };
 const S = {
   pos: null, geo: "idle", stops: null, stopsErr: null,
-  filters: store.get("filters", { categories: [], modes: [], line: "" }),
+  filters: { line: "" },
   favs: [], user: null, pendingFavorite: null,
   radius: store.get("radius", 800),
   selected: null, query: "",
@@ -97,7 +95,7 @@ const S = {
   searchDeps: {}, searchDepsQuery: null, searchDepsLoading: false, searchDepsError: null,
   trip: null, tripErr: null, tripReturnSelected: null, tripReturnHasDetail: false, vehicles: [], vehiclesErr: null, vehiclesLoaded: false,
 };
-if (Array.isArray(S.filters.categories) && S.filters.categories.length > 1) S.filters.categories = S.filters.categories.slice(-1);
+store.set("filters", S.filters);
 const $ = (id) => document.getElementById(id);
 let accountMode = "login", toastTimer = null;
 function showToast(message) { const el = $("toast"); el.textContent = message; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 3500); }
@@ -211,7 +209,7 @@ async function loadStops() {
   }
   refreshAll(); loadBase();
 }
-function toMode(m) { m = (m || "").toUpperCase(); return m === "RAIL" || m === "SUBWAY" ? "train" : m === "TRAM" ? "tram" : m === "TROLLEYBUS" ? "trolley" : m === "FERRY" ? "ferry" : "bus"; }
+function toMode(m) { m = (m || "").toUpperCase(); return m === "RAIL" || m === "SUBWAY" ? "train" : m === "TRAM" ? "tram" : m === "TROLLEY" || m === "TROLLEYBUS" ? "trolley" : m === "FERRY" ? "ferry" : "bus"; }
 // Linna/maaliini eristus kasutab vedaja nime ja vajadusel lühikest liininumbrit.
 function toCat(mode, agency, short) {
   if (mode === "train") return "train";
@@ -259,27 +257,14 @@ function loadSearchDeps(query, results) {
 }
 
 /* ---------- filtrid (töötavad koos) ---------- */
-const filtersActive = () => S.filters.categories.length || S.filters.modes.length || S.filters.line.trim();
+const filtersActive = () => S.filters.line.trim();
 function applyF(deps) {
-  const f = S.filters, q = f.line.trim().toLowerCase();
-  return deps.filter((d) => (!f.categories.length || f.categories.includes(d.cat)) && (!f.modes.length || f.modes.includes(d.mode)) && (!q || d.line.toLowerCase().startsWith(q) || d.headsign.toLowerCase().includes(q)));
+  const q = S.filters.line.trim().toLowerCase();
+  return deps.filter((d) => !q || d.line.toLowerCase().startsWith(q) || d.headsign.toLowerCase().includes(q));
 }
-function renderChips() {
-  const chip = (kind, key, label, col, dot) => `<button class="chip" data-k="${kind}" data-v="${key}" aria-pressed="${S.filters[kind].includes(key)}" style="--c:${col}">${dot ? "<i></i>" : ""}${label}</button>`;
-  $("chips").innerHTML = Object.keys(CAT).map((c) => chip("categories", c, CAT[c], COL[c], true)).join("") + '<span class="sep"></span>' +
-    Object.keys(MODE).map((m) => chip("modes", m, MODE[m], "var(--fg)", false)).join("");
-  $("reset").hidden = !filtersActive();
-}
-function setFilters() { store.set("filters", S.filters); renderChips(); renderPanel(); loadBase(); if (!S.nearby) loadNearby(); drawHot(); }
-$("chips").addEventListener("click", (e) => {
-  const b = e.target.closest(".chip"); if (!b) return;
-  const arr = S.filters[b.dataset.k], v = b.dataset.v, i = arr.indexOf(v);
-  if (b.dataset.k === "categories") S.filters.categories = i < 0 ? [v] : [];
-  else i < 0 ? arr.push(v) : arr.splice(i, 1);
-  setFilters();
-});
-$("line").addEventListener("input", (e) => { S.filters.line = e.target.value; store.set("filters", S.filters); $("reset").hidden = !filtersActive(); renderPanel(); drawHot(); });
-$("reset").addEventListener("click", () => { S.filters = { categories: [], modes: [], line: "" }; $("line").value = ""; setFilters(); });
+function setFilters() { store.set("filters", S.filters); renderPanel(); loadBase(); if (!S.nearby) loadNearby(); drawHot(); }
+$("line").addEventListener("input", (e) => { S.filters.line = e.target.value; $("reset").hidden = !filtersActive(); renderPanel(); drawHot(); });
+$("reset").addEventListener("click", () => { S.filters.line = ""; $("line").value = ""; setFilters(); });
 
 /* ---------- lemmikud ---------- */
 const isFav = (id) => S.favs.some((f) => f.id === id);
@@ -332,7 +317,7 @@ function renderPanel() {
     const s = S.selected, f = isFav(s.id), deps = applyF(S.detail || []);
     el.innerHTML = `<div class="detail-h"><button class="ibtn" data-back aria-label="Tagasi">←</button><div class="flex-grow-truncate"><h2>${esc(s.name)}</h2><div class="sub">${esc([s.desc, s.code ? "peatus " + s.code : null].filter(Boolean).join(" · ") || "Peatus")}</div></div>
       <button class="ibtn star" data-fav="${esc(s.id)}" aria-pressed="${f}" aria-label="${f ? "Eemalda lemmikutest" : "Lisa lemmikuks"}">${f ? "★" : "☆"}</button></div>
-      <div class="stop-departures">${S.detailErr ? `<p class="note err" role="alert">Väljumisi ei õnnestunud laadida: ${esc(S.detailErr)}</p>` : S.detail === null ? '<p class="note">Laen väljumisi…</p>' : deps.length === 0 ? `<p class="note">${filtersActive() ? "Valitud filtritega ei ole järgmise 8 tunni jooksul väljumisi. Tühista filtrid, et näha kõiki." : "Järgmise 8 tunni jooksul väljumisi pole."}</p>` : `<ul>${deps.slice(0, 40).map((d) => depRow(d, Date.now(), s.id)).join("")}</ul>`}</div>`;
+      <div class="stop-departures">${S.detailErr ? `<p class="note err" role="alert">Väljumisi ei õnnestunud laadida: ${esc(S.detailErr)}</p>` : S.detail === null ? '<p class="note">Laen väljumisi…</p>' : deps.length === 0 ? `<p class="note">${filtersActive() ? "Selle liini või sihtkohaga järgmise 8 tunni jooksul väljumisi pole. Tühista otsing, et näha kõiki." : "Järgmise 8 tunni jooksul väljumisi pole."}</p>` : `<ul>${deps.slice(0, 40).map((d) => depRow(d, Date.now(), s.id)).join("")}</ul>`}</div>`;
   } else if (q.length >= 2) {
     if (!S.stops) { el.innerHTML = `<p class="note ${S.stopsErr ? "err" : ""}">${esc(S.stopsErr || "Laen peatuste nimekirja…")}</p>`; return; }
     const tokens = norm(q).split(/\s+/).filter(Boolean), nq = norm(q);
@@ -348,11 +333,11 @@ function renderPanel() {
       : S.searchDepsError && filtersActive()
         ? `<p class="note err">Väljumisi ei saanud filtriga otsida: ${esc(S.searchDepsError)}</p>`
         : filteredRes.length ? filteredRes.map(({ s, d }) => `<button class="res" data-open="${esc(s.id)}"><span class="result-copy"><span class="result-name">${esc(s.name)}</span><span class="sub result-description">${esc([s.desc, s.code ? "peatus " + s.code : null].filter(Boolean).join(" · ")) || "&nbsp;"}</span></span>${S.pos ? `<span class="sub">${fmtDist(d)}</span>` : ""}</button>`).join("")
-          : `<p class="note">${filtersActive() ? "Nende peatuste juures valitud liigi või liiniga väljumisi ei leidu." : `„${esc(q)}“ kohta peatusi ei leitud. Proovi lühemat nime.`}</p>`;
+          : `<p class="note">${filtersActive() ? "Nende peatuste juures selle liini või sihtkohaga väljumisi ei leidu." : `„${esc(q)}“ kohta peatusi ei leitud. Proovi lühemat nime.`}</p>`;
   } else {
     let h = '<h2 class="sec">Lemmikud</h2>';
     const visibleFavs = S.favs.filter((f) => !filtersActive() || applyF(S.favDeps[f.id] || []).length);
-    h += visibleFavs.length ? visibleFavs.map((f) => card(f, null, applyF(S.favDeps[f.id] || []), !(f.id in S.favDeps))).join("") : `<p class="note">${filtersActive() && S.favs.length ? "Valitud liigi või liiniga lemmikpeatustest väljumisi ei leidu." : "Vajuta peatuse juures tärnile, et see siia salvestada."}</p>`;
+    h += visibleFavs.length ? visibleFavs.map((f) => card(f, null, applyF(S.favDeps[f.id] || []), !(f.id in S.favDeps))).join("") : `<p class="note">${filtersActive() && S.favs.length ? "Selle liini või sihtkohaga lemmikpeatustest väljumisi ei leidu." : "Vajuta peatuse juures tärnile, et see siia salvestada."}</p>`;
     h += `<h2 class="sec">Lähimad peatused${S.pos ? `<select class="sm" id="radius" aria-label="Otsingu raadius">${[300, 500, 800, 1500, 3000].map((r) => `<option value="${r}" ${r === S.radius ? "selected" : ""}>${r >= 1000 ? r / 1000 + " km" : r + " m"}</option>`).join("")}</select>` : ""}</h2>`;
     if (!S.pos) {
       h += S.geo === "loading" ? '<p class="note">Küsin asukohta…</p>' : `<div class="box"><p class="box-message">${S.geo === "denied" ? "Asukoha luba on keelatud. Luba see brauseri aadressiriba lukuikooni alt või otsi peatust nime järgi." : "Asukohta ei õnnestunud tuvastada. Otsi peatust nime järgi või liigu kaardil."}</p><button class="btn p geo-retry" data-geo>Proovi uuesti</button></div>`;
@@ -361,7 +346,7 @@ function renderPanel() {
     else if (!S.nearby) h += '<p class="note">Laen lähimaid peatusi…</p>';
     else {
       const list = S.nearby.map((n) => ({ ...n, deps: applyF(n.deps) })).filter((n) => !filtersActive() || n.deps.length).slice(0, 10);
-      h += list.length ? list.map((n) => card(n.stop, n.distance, n.deps)).join("") : `<p class="note">${filtersActive() ? "Valitud filtritega ei leidu lähedal väljumisi." : "Selles raadiuses pole lähitundidel väljumisi. Suurenda raadiust."}</p>`;
+      h += list.length ? list.map((n) => card(n.stop, n.distance, n.deps)).join("") : `<p class="note">${filtersActive() ? "Selle liini või sihtkohaga lähedal väljumisi ei leidu." : "Selles raadiuses pole lähitundidel väljumisi. Suurenda raadiust."}</p>`;
     }
     el.innerHTML = h;
   }
@@ -534,7 +519,8 @@ $("theme").addEventListener("click", () => setTheme(document.documentElement.dat
 
 /* ---------- start ---------- */
 $("line").value = S.filters.line;
-renderAccountButton(); renderChips(); renderPanel(); loadFavDeps(); loadStops(); restoreAccount();
+$("reset").hidden = !filtersActive();
+renderAccountButton(); renderPanel(); loadFavDeps(); loadStops(); restoreAccount();
 (async () => {
   try { const p = await navigator.permissions.query({ name: "geolocation" }); if (p.state === "denied") { S.geo = "denied"; renderPanel(); } else locate(); }
   catch { locate(); }

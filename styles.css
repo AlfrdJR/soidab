@@ -89,7 +89,7 @@ ul{list-style:none;margin:0;padding:0}
 .leaflet-control-attribution{background-color:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--mute)}
 .leaflet-control-attribution a{color:var(--primary)}
 [data-theme=dark] .btn.btn-primary,[data-theme=dark] .btn.p{color:#101827}
-[data-theme=dark] .btn.btn-primary:hover,[data-theme=dark] .btn.p:hover{background:#88b0ff;border-color:#88b0ff;color:#101827}
+[data-theme=dark] .btn.btn-primary:hover:not(:disabled),[data-theme=dark] .btn.p:hover:not(:disabled){background:#88b0ff;border-color:#88b0ff;color:#101827}
 @media(min-width:1024px){main{flex-direction:row-reverse}#mapwrap{height:auto;flex:1}#panel{flex:none;width:440px;border-top:0;border-right:1px solid var(--line)}}
 @media(prefers-reduced-motion:reduce){.live,.me{animation:none}}
 .header-actions{display:flex;align-items:center;gap:6px}

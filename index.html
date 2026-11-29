@@ -410,12 +410,18 @@ async function loadLiveVehicles() {
   if (S.trip.mode === "train") {
     try {
       const id = S.trip.id;
-      const res = await fetch(ELRON_VEHICLES_URL, { cache: "no-store" });
-      if (!res.ok) throw new Error(`Elroni teenus vastas koodiga ${res.status}`);
+      const res = await fetch(ELRON_VEHICLES_URL, { cache: "no-store", credentials: "omit" });
+      if (!res.ok) throw new Error(`Elroni teenus vastas koodiga ${res.status}${res.headers.get("X-Cors-Error") ? ` (${res.headers.get("X-Cors-Error")})` : ""}`);
       const feed = await res.json();
-      if (Number(feed.status) !== 1 || !Array.isArray(feed.data)) throw new Error("Elroni asukohaandmete vorming ei olnud oodatud.");
+      if (Number(feed.status) !== 1) throw new Error("Elroni asukohaandmed pole praegu saadaval.");
+      const trainData = Array.isArray(feed.data) ? feed.data : feed.data && /pole andmeid/i.test(feed.data.text || "") ? [] : null;
+      if (!trainData) throw new Error("Elroni asukohaandmete vorming ei olnud oodatud.");
       if (!S.trip || S.trip.id !== id) return;
-      S.vehicles = feed.data.map(t => ({ lat: Number(t.latitude), lon: Number(t.longitude), id: t.reis, route: t.liin || "", lastStop: t.viimane_peatus || "", delay: Number(t.erinevus_plaanist), updated: t.asukoha_uuendus || "" })).filter(v => Number.isFinite(v.lat) && Number.isFinite(v.lon) && v.lat !== 0 && v.lon !== 0);
+      const destination = String(S.trip.headsign || "").toLowerCase().replace(/[^a-z0-9õäöüšž]/g, "");
+      const relevantTrains = destination ? trainData.filter(t => String(t.liin || "").toLowerCase().replace(/[^a-z0-9õäöüšž]/g, "").includes(destination)) : [];
+      const trainsToShow = relevantTrains.length ? relevantTrains : trainData;
+      const shouldFitVehicles = !S.vehiclesLoaded;
+      S.vehicles = trainsToShow.map(t => ({ lat: Number(t.latitude), lon: Number(t.longitude), id: t.reis, route: t.liin || "", lastStop: t.viimane_peatus || "", delay: Number(t.erinevus_plaanist), updated: t.asukoha_uuendus || "" })).filter(v => Number.isFinite(v.lat) && Number.isFinite(v.lon) && v.lat !== 0 && v.lon !== 0);
       S.vehiclesErr = null; S.vehiclesLoaded = true;
       live.eachLayer(layer => { if (layer.options && layer.options.vehicleMarker) live.removeLayer(layer); });
       S.vehicles.forEach(v => {
@@ -423,6 +429,10 @@ async function loadLiveVehicles() {
         const title = `Elroni rong ${v.id}${v.route ? ` · ${v.route}` : ""}${v.lastStop ? ` · viimane peatus ${v.lastStop}` : ""}${delay}`;
         L.marker([v.lat,v.lon], { vehicleMarker:true, icon:L.divIcon({className:"",html:'<span class="vehicle-marker">🚆</span>',iconSize:[30,30],iconAnchor:[15,15]}) }).bindTooltip(esc(title)).addTo(live);
       });
+      if (shouldFitVehicles && S.vehicles.length) {
+        const points = [...(S.trip.path || []), ...S.vehicles.map(v => [v.lat,v.lon])];
+        map.fitBounds(L.latLngBounds(points), { padding:[40,40], maxZoom:10 });
+      }
       renderPanel();
     } catch (e) { S.vehiclesErr = e.message; S.vehiclesLoaded = true; renderPanel(); }
     return;
@@ -433,16 +443,23 @@ async function loadLiveVehicles() {
   }
   try {
     const id = S.trip.id;
-    const res = await fetch("https://proxy.cors.dev/https://transport.tallinn.ee/gps.txt", { cache: "no-store" });
-    if (!res.ok) throw new Error(`GPS-teenus vastas koodiga ${res.status}`);
+    const res = await fetch("https://proxy.cors.dev/https://transport.tallinn.ee/gps.txt", { cache: "no-store", credentials: "omit" });
+    if (!res.ok) throw new Error(`GPS-teenus vastas koodiga ${res.status}${res.headers.get("X-Cors-Error") ? ` (${res.headers.get("X-Cors-Error")})` : ""}`);
     const vehicleType = GPS_VEHICLES[S.trip.mode].feedType;
     const routeLine = normalizeVehicleLine(S.trip.line);
-    const rows = (await res.text()).trim().split(/\r?\n/).map(row => row.split(",")).filter(c => c.length >= 7 && c[0].trim() === vehicleType && normalizeVehicleLine(c[1]) === routeLine);
+    const typeRows = (await res.text()).trim().split(/\r?\n/).map(row => row.split(",")).filter(c => c.length >= 7 && c[0].trim() === vehicleType);
+    const matchingRows = typeRows.filter(c => normalizeVehicleLine(c[1]) === routeLine);
+    const rows = matchingRows.length ? matchingRows : typeRows;
     if (!S.trip || S.trip.id !== id) return;
+    const shouldFitVehicles = !S.vehiclesLoaded;
     S.vehicles = rows.map(c => ({ lat: Number(c[3])/1e6, lon: Number(c[2])/1e6, id: c[6], destination: c[9] || "" })).filter(v => Number.isFinite(v.lat) && Number.isFinite(v.lon));
     S.vehiclesErr = null; S.vehiclesLoaded = true; live.eachLayer(layer => { if (layer.options && layer.options.vehicleMarker) live.removeLayer(layer); });
     const vehicle = GPS_VEHICLES[S.trip.mode];
     S.vehicles.forEach(v => L.marker([v.lat,v.lon], { vehicleMarker:true, icon:L.divIcon({className:"",html:`<span class="vehicle-marker">${vehicle.icon}</span>`,iconSize:[30,30],iconAnchor:[15,15]}) }).bindTooltip(`${vehicle.name} ${esc(S.trip.line)}${v.destination ? " · " + esc(v.destination) : ""}`).addTo(live));
+    if (shouldFitVehicles && S.vehicles.length) {
+      const points = [...(S.trip.path || []), ...S.vehicles.map(v => [v.lat,v.lon])];
+      map.fitBounds(L.latLngBounds(points), { padding:[40,40], maxZoom:15 });
+    }
     renderPanel();
   } catch (e) { S.vehiclesErr = e.message; S.vehiclesLoaded = true; renderPanel(); }
 }

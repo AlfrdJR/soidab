@@ -81,6 +81,7 @@ const GPS_VEHICLES = {
   tram: { feedType: "3", name: "Tramm", partitive: "trammi", icon: "🚋" },
   trolley: { feedType: "1", name: "Troll", partitive: "trolli", icon: "🚎" },
 };
+const ELRON_VEHICLES_URL = "https://proxy.cors.dev/https://elron.ee/map_data.json";
 const normalizeVehicleLine = (line) => String(line || "").trim().replace(/^t\s*/i, "").toLowerCase();
 const COL = { city: "var(--c-city)", county: "var(--c-county)", train: "var(--c-train)" };
 const MODE_ICON = { bus: "🚌", tram: "🚋", trolley: "🚎", train: "🚆", ferry: "⛴" };
@@ -317,7 +318,7 @@ function renderPanel() {
     const t = S.trip;
     el.innerHTML = `<div class="detail-h"><button class="ibtn" data-trip-back aria-label="Tagasi">←</button><div class="flex-grow-truncate"><h2>${esc(t.mode ? MODE[t.mode] : "Liin")} ${esc(t.line)} · ${esc(t.headsign)}</h2><div class="sub">Marsruut ja reaalaja asukohad</div></div></div>
       <p class="note">${S.tripErr ? esc(S.tripErr) : t.stops ? `${t.stops.length} peatust marsruudil` : "Laen marsruuti…"}</p>
-      ${GPS_VEHICLES[t.mode] && t.cat === "city" && (t.mode !== "bus" || /tallinn|tlt/i.test(t.agency || "")) ? (S.vehiclesErr ? `<p class="note">${GPS_VEHICLES[t.mode].name} asukohti ei saa laadida: ${esc(S.vehiclesErr)}</p>` : `<p class="note">${S.vehicles.length ? `<span class="live live-inline"></span>${S.vehicles.length} liini ${esc(t.line)} ${GPS_VEHICLES[t.mode].partitive} kaardil · uuendatakse iga 10 s` : S.vehiclesLoaded ? `Praegu ei leitud liini ${esc(t.line)} ${GPS_VEHICLES[t.mode].partitive} GPS-asukohta.` : `<span class="live live-inline"></span>Otsin liini ${esc(t.line)} ${GPS_VEHICLES[t.mode].partitive} asukohta…`}</p>`) : `<p class="note">${t.cat === "county" ? "Maaliini GPS-asukoht pole selles rakenduses saadaval." : "Selle liini GPS-asukoht pole saadaval."} Väljumisajad on Peatus.ee reaalajas.</p>`}
+      ${t.mode === "train" ? (S.vehiclesErr ? `<p class="note">Elroni rongide asukohti ei saa laadida: ${esc(S.vehiclesErr)}</p>` : `<p class="note">${S.vehicles.length ? `<span class="live live-inline"></span>Elroni reaalaja kaardil ${S.vehicles.length} rongi · uuendatakse iga 10 s` : S.vehiclesLoaded ? "Elroni kaardil pole praegu sõitvaid ronge." : '<span class="live live-inline"></span>Otsin Elroni rongide asukohti…'}</p>`) : GPS_VEHICLES[t.mode] && t.cat === "city" && (t.mode !== "bus" || /tallinn|tlt/i.test(t.agency || "")) ? (S.vehiclesErr ? `<p class="note">${GPS_VEHICLES[t.mode].name} asukohti ei saa laadida: ${esc(S.vehiclesErr)}</p>` : `<p class="note">${S.vehicles.length ? `<span class="live live-inline"></span>${S.vehicles.length} liini ${esc(t.line)} ${GPS_VEHICLES[t.mode].partitive} kaardil · uuendatakse iga 10 s` : S.vehiclesLoaded ? `Praegu ei leitud liini ${esc(t.line)} ${GPS_VEHICLES[t.mode].partitive} GPS-asukohta.` : `<span class="live live-inline"></span>Otsin liini ${esc(t.line)} ${GPS_VEHICLES[t.mode].partitive} asukohta…`}</p>`) : `<p class="note">${t.cat === "county" ? "Maaliini GPS-asukoht pole selles rakenduses saadaval." : "Selle liini GPS-asukoht pole saadaval."} Väljumisajad on Peatus.ee reaalajas.</p>`}
       ${t.stops ? `<ol class="route-stops" aria-label="Marsruudi peatused">${t.stops.map((st,i)=>`<li class="route-stop"><span class="route-stop-no">${i+1}</span><span class="route-stop-name">${esc(st.name)}</span></li>`).join("")}</ol>` : ""}`;
   } else if (S.selected) {
     const s = S.selected, f = isFav(s.id), deps = applyF(S.detail || []);
@@ -402,10 +403,31 @@ async function selectTrip(id, line, mode, cat, headsign, originId, agency) {
     }
     renderPanel();
   } catch (e) { if (S.trip && S.trip.id === id) { S.tripErr = e.message; renderPanel(); } }
-  if (GPS_VEHICLES[mode] && cat === "city" && (mode !== "bus" || /tallinn|tlt/i.test(agency || "")) && S.trip && S.trip.id === id) { await loadLiveVehicles(); vehicleTimer = setInterval(loadLiveVehicles, 10000); }
+  if ((mode === "train" || GPS_VEHICLES[mode] && cat === "city" && (mode !== "bus" || /tallinn|tlt/i.test(agency || ""))) && S.trip && S.trip.id === id) { await loadLiveVehicles(); vehicleTimer = setInterval(loadLiveVehicles, 10000); }
 }
 async function loadLiveVehicles() {
-  if (!S.trip || !GPS_VEHICLES[S.trip.mode] || S.trip.cat !== "city") return;
+  if (!S.trip) return;
+  if (S.trip.mode === "train") {
+    try {
+      const id = S.trip.id;
+      const res = await fetch(ELRON_VEHICLES_URL, { cache: "no-store" });
+      if (!res.ok) throw new Error(`Elroni teenus vastas koodiga ${res.status}`);
+      const feed = await res.json();
+      if (Number(feed.status) !== 1 || !Array.isArray(feed.data)) throw new Error("Elroni asukohaandmete vorming ei olnud oodatud.");
+      if (!S.trip || S.trip.id !== id) return;
+      S.vehicles = feed.data.map(t => ({ lat: Number(t.latitude), lon: Number(t.longitude), id: t.reis, route: t.liin || "", lastStop: t.viimane_peatus || "", delay: Number(t.erinevus_plaanist), updated: t.asukoha_uuendus || "" })).filter(v => Number.isFinite(v.lat) && Number.isFinite(v.lon) && v.lat !== 0 && v.lon !== 0);
+      S.vehiclesErr = null; S.vehiclesLoaded = true;
+      live.eachLayer(layer => { if (layer.options && layer.options.vehicleMarker) live.removeLayer(layer); });
+      S.vehicles.forEach(v => {
+        const delay = Number.isFinite(v.delay) && v.delay > 0 ? ` · hilineb ${v.delay} min` : "";
+        const title = `Elroni rong ${v.id}${v.route ? ` · ${v.route}` : ""}${v.lastStop ? ` · viimane peatus ${v.lastStop}` : ""}${delay}`;
+        L.marker([v.lat,v.lon], { vehicleMarker:true, icon:L.divIcon({className:"",html:'<span class="vehicle-marker">🚆</span>',iconSize:[30,30],iconAnchor:[15,15]}) }).bindTooltip(esc(title)).addTo(live);
+      });
+      renderPanel();
+    } catch (e) { S.vehiclesErr = e.message; S.vehiclesLoaded = true; renderPanel(); }
+    return;
+  }
+  if (!GPS_VEHICLES[S.trip.mode] || S.trip.cat !== "city") return;
   if (S.trip.mode === "bus" && !/tallinn|tlt/i.test(S.trip.agency || "")) {
     S.vehiclesErr = "Selle bussiliini GPS-voog pole ühendatud."; S.vehiclesLoaded = true; renderPanel(); return;
   }
@@ -538,3 +560,4 @@ renderAccountButton(); renderPanel(); loadFavDeps(); loadStops(); restoreAccount
 </script>
 </body>
 </html>
+

@@ -1,1 +1,0 @@
-# The server uses only Python's standard library.

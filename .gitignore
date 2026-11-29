@@ -4,3 +4,6 @@ soidab.sqlite3
 soidab.sqlite3-shm
 soidab.sqlite3-wal
 .env
+.wrangler/
+.dev.vars
+

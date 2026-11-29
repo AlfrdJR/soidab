@@ -1,26 +1,31 @@
-# Soidab
+# Sõidab
 
-Soidab on Eesti uhistranspordi peatuste ja valjumiste veebirakendus. Kasutajakontod ja lemmikpeatused salvestatakse selle arvuti SQLite'i andmebaasi.
+Eesti ühistranspordi peatuste veebirakendus. Konto ja lemmikpeatused töötavad kahel viisil:
 
-## Kaivitamine Windowsis
+- Kohapeal `server.py` abil, kasutades arvuti enda SQLite-faili.
+- Internetis Cloudflare Pagesi ja D1 abil. D1 on serverivaba SQLite-andmebaas ning ei vaja sinu arvutis avatud serverit.
 
-1. Veendu, et Python 3.10 voi uuem on arvutis olemas.
-2. Kaivita `Kaivita Soidab.bat` voi ava selles kaustas PowerShell ja kaivita `python server.py`.
-3. Hoia serveri aken avatuna ning ava selles arvutis `http://127.0.0.1:8000/`.
-4. Loo konto kasutajanime ja vahemalt 8 margi pikkuse parooliga. Peatuse tarn salvestab selle konto lemmikutesse.
+## Tasuta pilveversiooni seadistamine
 
-### Teisest arvutist kasutamine
+Kood asub GitHubis: <https://github.com/AlfrdJR/soidab>.
 
-Uks kasutaja kaivitab serveri arvutis. Server valjastab selle arvuti kohaliku vorguaadressi, naiteks `http://192.168.1.25:8000/`. Teised arvutid peavad olema samas usaldatud Wi-Fi/LAN-vorgus ja avama valjastatud aadressi. Serveri aken peab avatuks jaama. Kui Windows Firewall kusib, luba Pythonile uhendused ainult eravorgus. Ara ava serverit internetti ega kasuta seda avalikus Wi-Fi-vorgus.
+1. Logi Cloudflare'i sisse ja ava **Workers & Pages**.
+2. Vali **Create application → Pages → Connect to Git** ja ühenda `AlfrdJR/soidab`.
+3. Vali `main` haru. Build command jäta tühjaks ja Build output directory pane `.`. Salvesta ning loo projekt.
+4. Ava Cloudflare'is **Workers & Pages → D1 SQL Database → Create database**. Pane nimeks näiteks `soidab-db`.
+5. Ava andmebaas ning käivita **Console** vaates kogu faili `migrations/0001_init.sql` sisu.
+6. Ava Pagesi projekti **Settings → Bindings → Add → D1 database binding**. Variable name peab olema `DB`; vali loodud `soidab-db` ja salvesta.
+7. Tee Pagesi projektile uus deploy. Ava veebileht ja loo konto.
 
-Serveri peatamiseks vajuta terminaliaknas `Ctrl+C`. SQLite'i fail `soidab.sqlite3` luuakse esimesel kaivitamisel samasse kausta. Hoia seda faili alles, kui soovid kontosid ja lemmikuid sailitada.
+Pagesi Functions kaustas olev API tegeleb kontode, sisselogimise ja lemmikutega; D1 hoiab andmeid Cloudflare'is. GitHubi üles ei laadita kasutajate andmebaasi ega paroole. Kui kood muutub `main` harus, ehitab Cloudflare veebilehe uuesti.
 
-Vajalikud valjumisandmed laaditakse Peatus.ee-st ja Tallinna avalikust GPS-voost. SQLite'i jaoks pole eraldi pakette vaja; server kasutab Pythoni standardteeki.
+Cloudflare D1 tasuta kasutuslimiidid on praegu 5 miljonit loetud rida päevas, 100 000 kirjutatud rida päevas ja kokku 5 GB salvestusruumi. Piiride muutumist kontrolli [D1 hinnakirjast](https://developers.cloudflare.com/d1/platform/pricing/).
 
-## Pilves hostimine GitHubi kaudu
+### Kohapeal käivitamine
 
-Rakenduse serveriosa ei saa jooksutada GitHub Pagesis. Praeguse kasutajanimega sisselogimise ja SQLite'i sailitamiseks kasuta GitHubi lahtekoodi hoidlana ning Renderi veebiserverit. `render.yaml` maarab Frankfurtis jooksva Python-teenuse ja 1 GB pusiva ketta, kuhu SQLite kirjutatakse. Renderi tasuta teenus ei sobi SQLite'i sailitamiseks, sest tasuta teenuse failid pole pusivad.
+1. Veendu, et arvutis on Python 3.10 või uuem.
+2. Käivita `Käivita Sõidab.bat` või PowerShellis `python server.py`.
+3. Ava `http://127.0.0.1:8000/`.
 
-Renderis loo uus Blueprint, vali GitHubi hoidla ja kinnita `render.yaml` ressursside loomine. Teenuse arvutusplaan on praeguse hinnakirja jargi $7 kuus ning 1 GB ketas $0.25 kuus. Renderi konto ja makseviis tuleb ise siduda; seda hoidlasse pushimine ei loo.
+Kohalikud kontod ja lemmikud paiknevad failis `soidab.sqlite3`. Pilveversioon kasutab eraldi D1 andmebaasi. Olemasolevaid kohalikke kontosid pilve ei kopeerita.
 
-Ara laadi GitHubi SQLite'i andmebaasi (`soidab.sqlite3`) ega paroole. Andmebaas tekib Renderi pusivale kettale. Hoia GitHubi hoidla privaatne, kui sa ei soovi serveri koodi avaldada.

@@ -98,7 +98,7 @@ ul{list-style:none;margin:0;padding:0}
 .account-card p{margin:0 0 20px;color:var(--mute);font-size:14px}
 .account-close{position:absolute;right:14px;top:14px}
 .account-form{display:grid;gap:12px}
-.account-form[hidden],.account-switch[hidden],#accountLogout[hidden]{display:none}
+.account-form[hidden],.account-form [hidden],.account-switch[hidden],#accountLogout[hidden]{display:none}
 .account-form label{display:grid;gap:5px;font-size:13px;font-weight:650}
 .account-form input{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:0 11px;height:42px;width:100%}
 .account-form .btn{height:42px;margin-top:4px}
@@ -122,14 +122,15 @@ ul{list-style:none;margin:0;padding:0}
     <h2 id="accountTitle">Tere tulemast</h2>
     <p id="accountLead">Loo konto, et sinu lemmikpeatused oleksid ainult sinu omad ja säiliksid selles arvutis.</p>
     <form class="account-form" id="accountForm">
-      <label>Kasutajanimi<input id="accountUsername" type="text" minlength="3" maxlength="24" autocomplete="username" required placeholder="nt mari_tee"></label>
+      <label id="accountUsernameLabel">Kasutajanimi<input id="accountUsername" type="text" minlength="3" maxlength="24" autocomplete="username" required placeholder="nt mari_tee"></label>
+      <label id="accountEmailLabel" hidden>E-posti aadress<input id="accountEmail" type="email" autocomplete="email" placeholder="sina@e-post.ee"></label>
       <label>Parool<input id="accountPassword" type="password" minlength="8" maxlength="128" autocomplete="current-password" required placeholder="Vähemalt 8 märki"></label>
       <button class="btn p" id="accountSubmit" type="submit">Logi sisse</button>
     </form>
     <button class="btn account-switch" id="accountSwitch" type="button">Loo uus konto</button>
     <button class="btn" id="accountLogout" type="button" hidden>Logi välja</button>
     <div class="account-error" id="accountError" role="status"></div>
-    <div class="account-foot">Lemmikud salvestatakse sinu kontoga seotud SQLite’i andmebaasi.</div>
+    <div class="account-foot" id="accountFoot">Lemmikud salvestatakse sinu kontoga seotud andmebaasi.</div>
   </section>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
@@ -153,8 +154,15 @@ ul{list-style:none;margin:0;padding:0}
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 "use strict";
+// Lisa siia Supabase projekti URL ja anon/publishable võti. Service role võtit ei tohi brauserisse panna.
+const SUPABASE_URL = "PASTE_SUPABASE_PROJECT_URL_HERE";
+const SUPABASE_ANON_KEY = "PASTE_SUPABASE_PUBLISHABLE_KEY_HERE";
+const supabaseClient = window.supabase && SUPABASE_URL.startsWith("https://") && !SUPABASE_URL.includes("PASTE_") && !SUPABASE_ANON_KEY.includes("PASTE_")
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
 const API = "https://api.peatus.ee/routing/v1/routers/estonia/index/graphql";
 const TALLINN = [59.437, 24.7536];
 const CAT = { city: "Linnaliinid", county: "Maaliinid", train: "Rongid" };
@@ -198,14 +206,49 @@ function showAccount(mode = "login") {
   accountMode = mode; $("accountError").textContent = ""; $("accountOverlay").hidden = false;
   const signedIn = !!S.user;
   $("accountTitle").textContent = signedIn ? `Tere, ${S.user.username}!` : mode === "register" ? "Loo endale konto" : "Tere tulemast tagasi";
-  $("accountLead").textContent = signedIn ? "Sinu lemmikpeatused on seotud sinu kontoga." : "Salvesta lemmikpeatused oma kontole. Need jäävad sellesse arvutisse.";
+  $("accountLead").textContent = signedIn ? "Sinu lemmikpeatused on seotud sinu kontoga." : supabaseClient ? "Salvesta lemmikpeatused oma kontole. Kasuta sisselogimiseks e-posti aadressi." : "Salvesta lemmikpeatused oma kontole.";
   $("accountForm").hidden = signedIn; $("accountSwitch").hidden = signedIn; $("accountLogout").hidden = !signedIn;
   $("accountSubmit").textContent = mode === "register" ? "Loo konto" : "Logi sisse";
   $("accountSwitch").textContent = mode === "register" ? "Mul on juba konto" : "Loo uus konto";
   $("accountPassword").autocomplete = mode === "register" ? "new-password" : "current-password";
-  if (!signedIn) setTimeout(() => $("accountUsername").focus(), 0);
+  $("accountUsernameLabel").hidden = !!supabaseClient && mode !== "register";
+  $("accountUsername").required = !supabaseClient || mode === "register";
+  $("accountEmailLabel").hidden = !supabaseClient;
+  $("accountEmail").required = !!supabaseClient;
+  $("accountFoot").textContent = supabaseClient ? "Konto ja lemmikpeatused salvestatakse Supabase’i andmebaasi." : "Kohalikus režiimis salvestatakse konto ja lemmikud SQLite’i andmebaasi.";
+  if (!signedIn) setTimeout(() => $(supabaseClient ? "accountEmail" : "accountUsername").focus(), 0);
+}
+async function loadSupabaseFavorites() {
+  const { data, error } = await supabaseClient.from("favorites")
+    .select("stop_id,name,lat,lon,code,description").order("created_at", { ascending: true });
+  if (error) throw error;
+  S.favs = (data || []).map(row => ({ id: row.stop_id, name: row.name, lat: row.lat, lon: row.lon, code: row.code, desc: row.description }));
+}
+async function saveSupabaseFavorite(favorite, removing) {
+  const query = removing
+    ? supabaseClient.from("favorites").delete().eq("stop_id", favorite.id)
+    : supabaseClient.from("favorites").upsert({
+        user_id: S.user.id, stop_id: favorite.id, name: favorite.name,
+        lat: favorite.lat, lon: favorite.lon, code: favorite.code || null,
+        description: favorite.desc || null,
+      }, { onConflict: "user_id,stop_id" });
+  const { error } = await query;
+  if (error) throw error;
 }
 async function restoreAccount() {
+  if (supabaseClient) {
+    try {
+      const { data: { session } } = await supabaseClient.auth.getSession();
+      if (!session) return;
+      S.user = { id: session.user.id, username: session.user.user_metadata?.username || session.user.email?.split("@")[0] || "kasutaja" };
+      await loadSupabaseFavorites();
+      renderAccountButton(); await loadFavDeps(); renderPanel(); drawHot();
+      supabaseClient.auth.onAuthStateChange((_event, nextSession) => {
+        if (!nextSession) { S.user = null; S.favs = []; S.favDeps = {}; renderAccountButton(); renderPanel(); drawHot(); }
+      });
+    } catch (error) { showToast(`Supabase ühendus ebaõnnestus: ${error.message}`); }
+    return;
+  }
   try {
     const me = await accountApi("/api/me"); S.user = me.user;
     const data = await accountApi("/api/favorites"); S.favs = data.favorites || [];
@@ -217,8 +260,26 @@ async function submitAccount(e) {
   const username = $("accountUsername").value.trim(), password = $("accountPassword").value;
   const submit = $("accountSubmit"); submit.disabled = true;
   try {
+    if (supabaseClient) {
+      const email = $("accountEmail").value.trim();
+      let result;
+      if (accountMode === "register") {
+        result = await supabaseClient.auth.signUp({ email, password, options: { data: { username }, emailRedirectTo: location.href.split("#")[0] } });
+        if (result.error) throw result.error;
+        if (!result.data.session) {
+          $("accountError").textContent = "Konto loodi. Kinnita e-postile saadetud link ja logi siis sisse.";
+          return;
+        }
+      } else {
+        result = await supabaseClient.auth.signInWithPassword({ email, password });
+        if (result.error) throw result.error;
+      }
+      S.user = { id: result.data.user.id, username: result.data.user.user_metadata?.username || email.split("@")[0] };
+      await loadSupabaseFavorites();
+    } else {
     const data = await accountApi(`/api/auth/${accountMode}`, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({username,password}) });
     S.user = data.user; S.favs = (await accountApi("/api/favorites")).favorites || [];
+    }
     $("accountPassword").value = ""; $("accountOverlay").hidden = true; renderAccountButton();
     await loadFavDeps(); renderPanel(); drawHot();
     if (S.pendingFavorite) { const stop = S.pendingFavorite; S.pendingFavorite = null; await toggleFav(stop); }
@@ -227,7 +288,8 @@ async function submitAccount(e) {
   finally { submit.disabled = false; }
 }
 async function logout() {
-  try { await accountApi("/api/auth/logout", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}); } catch {}
+  if (supabaseClient) await supabaseClient.auth.signOut();
+  else try { await accountApi("/api/auth/logout", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}); } catch {}
   S.user = null; S.favs = []; S.favDeps = {}; S.pendingFavorite = null;
   renderAccountButton(); $("accountOverlay").hidden = true; renderPanel(); drawHot(); showToast("Logisid välja.");
 }
@@ -340,7 +402,7 @@ function toggleFav(stop) {
   if (!S.user) { S.pendingFavorite = stop; showAccount("register"); return; }
   const removing = isFav(stop.id), favorite = { id: stop.id, name: stop.name, lat: stop.lat, lon: stop.lon, code: stop.code, desc: stop.desc };
   const button = document.querySelector(`[data-fav="${CSS.escape(stop.id)}"]`); if (button) button.disabled = true;
-  accountApi("/api/favorites", { method: removing ? "DELETE" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ favorite }) })
+  (supabaseClient ? saveSupabaseFavorite(favorite, removing) : accountApi("/api/favorites", { method: removing ? "DELETE" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ favorite }) }))
     .then(() => {
       S.favs = removing ? S.favs.filter((f) => f.id !== stop.id) : [...S.favs, favorite];
       if (removing) delete S.favDeps[stop.id]; else loadFavDeps();
@@ -583,3 +645,4 @@ renderAccountButton(); renderChips(); renderPanel(); loadFavDeps(); loadStops();
 </script>
 </body>
 </html>
+

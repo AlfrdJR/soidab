@@ -184,7 +184,12 @@ async function submitAccount(e) {
     await loadFavDeps(); renderPanel(); drawHot();
     if (S.pendingFavorite) { const stop = S.pendingFavorite; S.pendingFavorite = null; await toggleFav(stop); }
     showToast(`Tere tulemast, ${S.user.username}!`);
-  } catch (err) { $("accountError").textContent = err.message; }
+  } catch (err) {
+    const message = String(err.message || "");
+    $("accountError").textContent = /email rate limit exceeded|over_email_send_rate_limit/i.test(message)
+      ? "Supabase saadab veel kinnituskirju ja e-posti limiit sai täis. Lülita Authentication → Sign In / Providers → Email alt Confirm email välja; kui limiit on juba täis, oota enne uut katset."
+      : message;
+  }
   finally { submit.disabled = false; }
 }
 async function logout() {

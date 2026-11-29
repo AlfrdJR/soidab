@@ -216,7 +216,17 @@ async function loadStops() {
   }
   refreshAll(); loadBase();
 }
-function toMode(m) { m = (m || "").toUpperCase(); return m === "RAIL" || m === "SUBWAY" ? "train" : m === "TRAM" ? "tram" : m === "TROLLEY" || m === "TROLLEYBUS" ? "trolley" : m === "FERRY" ? "ferry" : "bus"; }
+function toMode(m, agency = "", short = "") {
+  m = (m || "").toUpperCase();
+  if (m === "RAIL" || m === "SUBWAY") return "train";
+  if (m === "TRAM") return "tram";
+  if (m === "TROLLEY" || m === "TROLLEYBUS") return "trolley";
+  if (m === "FERRY") return "ferry";
+  // Peatus.ee märgib taastatud Tallinna trolliliinid GTFS-is bussidena.
+  const line = String(short || "").trim().replace(/^T\s*/i, "");
+  if (/tallinn|tlt/i.test(agency) && ["72", "81", "83", "84", "85"].includes(line)) return "trolley";
+  return "bus";
+}
 // Linna/maaliini eristus kasutab vedaja nime ja vajadusel lühikest liininumbrit.
 function toCat(mode, agency, short) {
   if (mode === "train") return "train";
@@ -227,7 +237,7 @@ function toCat(mode, agency, short) {
   return "county";
 }
 function mapST(st, i) {
-  const r = st.trip && st.trip.route, mode = toMode(r && r.mode), agency = r && r.agency && r.agency.name;
+  const r = st.trip && st.trip.route, agency = r && r.agency && r.agency.name, mode = toMode(r && r.mode, agency, r && r.shortName);
   const sched = (st.serviceDay + st.scheduledDeparture) * 1000;
   const act = (st.serviceDay + (st.realtime ? st.realtimeDeparture : st.scheduledDeparture)) * 1000;
   return {

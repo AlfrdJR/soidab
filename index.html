@@ -94,7 +94,8 @@ const S = {
   selected: null, query: "",
   nearby: null, nearbyErr: null, nearbyLoading: false,
   favDeps: {}, detail: null, detailErr: null, searchErr: null,
-  trip: null, tripErr: null, tripReturnSelected: null, tripReturnHasDetail: false, vehicles: [], vehiclesErr: null,
+  searchDeps: {}, searchDepsQuery: null, searchDepsLoading: false, searchDepsError: null,
+  trip: null, tripErr: null, tripReturnSelected: null, tripReturnHasDetail: false, vehicles: [], vehiclesErr: null, vehiclesLoaded: false,
 };
 const $ = (id) => document.getElementById(id);
 let accountMode = "login", toastTimer = null;
@@ -242,6 +243,19 @@ async function fetchDeps(ids, n, range) {
   ids.forEach((id, i) => { out[id] = ((d["s" + i] && d["s" + i].stoptimesWithoutPatterns) || []).map(mapST).sort((a, b) => a.ts - b.ts); });
   return out;
 }
+let searchRequest = 0;
+function loadSearchDeps(query, results) {
+  if (!filtersActive() || S.searchDepsQuery === query) return;
+  S.searchDepsQuery = query; S.searchDepsLoading = true; S.searchDepsError = null;
+  const request = ++searchRequest;
+  fetchDeps(results.map((x) => x.s.id), 20, 28800).then((deps) => {
+    if (request !== searchRequest) return;
+    S.searchDeps = deps; S.searchDepsLoading = false; renderPanel();
+  }).catch((error) => {
+    if (request !== searchRequest) return;
+    S.searchDepsLoading = false; S.searchDepsError = error.message; renderPanel();
+  });
+}
 
 /* ---------- filtrid (töötavad koos) ---------- */
 const filtersActive = () => S.filters.categories.length || S.filters.modes.length || S.filters.line.trim();
@@ -309,7 +323,7 @@ function renderPanel() {
     const t = S.trip;
     el.innerHTML = `<div class="detail-h"><button class="ibtn" data-trip-back aria-label="Tagasi">←</button><div class="flex-grow-truncate"><h2>${esc(t.mode ? MODE[t.mode] : "Liin")} ${esc(t.line)} · ${esc(t.headsign)}</h2><div class="sub">Marsruut ja reaalaja asukohad</div></div></div>
       <p class="note">${S.tripErr ? esc(S.tripErr) : t.stops ? `${t.stops.length} peatust marsruudil` : "Laen marsruuti…"}</p>
-      ${(t.mode === "bus" || t.mode === "trolley") && t.cat === "city" ? (S.vehiclesErr ? `<p class="note">${t.mode === "trolley" ? "Trolli" : "Bussi"} asukohti ei saa laadida: ${esc(S.vehiclesErr)}</p>` : `<p class="note"><span class="live live-inline"></span>${S.vehicles.length ? `${S.vehicles.length} Tallinna liini ${esc(t.line)} ${t.mode === "trolley" ? "trolli" : "bussi"} kaardil · uuendatakse iga 10 s` : `Otsin liini ${t.mode === "trolley" ? "trolli" : "bussi"} asukohta…`}</p>`) : `<p class="note">${t.mode === "bus" ? "Selle maaliini bussi GPS-asukoht pole saadaval." : "Selle transpordiliigi sõiduki GPS-asukoht pole saadaval."} Väljumisajad on Peatus.ee reaalajas.</p>`}
+      ${(t.mode === "bus" || t.mode === "trolley") && t.cat === "city" ? (S.vehiclesErr ? `<p class="note">${t.mode === "trolley" ? "Trolli" : "Bussi"} asukohti ei saa laadida: ${esc(S.vehiclesErr)}</p>` : `<p class="note">${S.vehicles.length ? `<span class="live live-inline"></span>${S.vehicles.length} Tallinna liini ${esc(t.line)} ${t.mode === "trolley" ? "trolli" : "bussi"} kaardil · uuendatakse iga 10 s` : S.vehiclesLoaded ? `Praegu ei leitud liini ${esc(t.line)} ${t.mode === "trolley" ? "trolli" : "bussi"} GPS-asukohta.` : `<span class="live live-inline"></span>Otsin liini ${t.mode === "trolley" ? "trolli" : "bussi"} asukohta…`}</p>`) : `<p class="note">${t.mode === "bus" ? "Selle maaliini bussi GPS-asukoht pole saadaval." : "Selle transpordiliigi sõiduki GPS-asukoht pole saadaval."} Väljumisajad on Peatus.ee reaalajas.</p>`}
       ${t.stops ? `<ol class="route-stops" aria-label="Marsruudi peatused">${t.stops.map((st,i)=>`<li class="route-stop"><span class="route-stop-no">${i+1}</span><span class="route-stop-name">${esc(st.name)}</span></li>`).join("")}</ol>` : ""}`;
   } else if (S.selected) {
     const s = S.selected, f = isFav(s.id), deps = applyF(S.detail || []);
@@ -323,7 +337,15 @@ function renderPanel() {
       s, score: s.norm === nq ? 0 : s.norm.startsWith(nq) ? 1 : s.norm.split(/\s+/).some((w) => w.startsWith(tokens[0])) ? 2 : 3,
       d: S.pos ? dist(S.pos.lat, S.pos.lon, s.lat, s.lon) : 0,
     })).sort((a, b) => a.score - b.score || a.d - b.d || a.s.name.length - b.s.name.length).slice(0, 25);
-    el.innerHTML = res.length ? res.map(({ s, d }) => `<button class="res" data-open="${esc(s.id)}"><span class="result-copy"><span class="result-name">${esc(s.name)}</span><span class="sub result-description">${esc([s.desc, s.code ? "peatus " + s.code : null].filter(Boolean).join(" · ")) || "&nbsp;"}</span></span>${S.pos ? `<span class="sub">${fmtDist(d)}</span>` : ""}</button>`).join("") : `<p class="note">„${esc(q)}“ kohta peatusi ei leitud. Proovi lühemat nime.</p>`;
+    if (filtersActive() && res.length) loadSearchDeps(q, res);
+    else if (S.searchDepsQuery !== q) S.searchDepsError = null;
+    const filteredRes = filtersActive() ? res.filter(({ s }) => applyF(S.searchDeps[s.id] || []).length) : res;
+    el.innerHTML = filtersActive() && S.searchDepsLoading && S.searchDepsQuery === q
+      ? '<p class="note">Laen valitud liigi või liiniga väljumisi…</p>'
+      : S.searchDepsError && filtersActive()
+        ? `<p class="note err">Väljumisi ei saanud filtriga otsida: ${esc(S.searchDepsError)}</p>`
+        : filteredRes.length ? filteredRes.map(({ s, d }) => `<button class="res" data-open="${esc(s.id)}"><span class="result-copy"><span class="result-name">${esc(s.name)}</span><span class="sub result-description">${esc([s.desc, s.code ? "peatus " + s.code : null].filter(Boolean).join(" · ")) || "&nbsp;"}</span></span>${S.pos ? `<span class="sub">${fmtDist(d)}</span>` : ""}</button>`).join("")
+          : `<p class="note">${filtersActive() ? "Nende peatuste juures valitud liigi või liiniga väljumisi ei leidu." : `„${esc(q)}“ kohta peatusi ei leitud. Proovi lühemat nime.`}</p>`;
   } else {
     let h = '<h2 class="sec">Lemmikud</h2>';
     const visibleFavs = S.favs.filter((f) => !filtersActive() || applyF(S.favDeps[f.id] || []).length);
@@ -364,7 +386,7 @@ function select(s) {
 }
 
 let vehicleTimer = null;
-function stopTripTracking() { if (vehicleTimer) clearInterval(vehicleTimer); vehicleTimer = null; live.clearLayers(); S.vehicles = []; S.vehiclesErr = null; }
+function stopTripTracking() { if (vehicleTimer) clearInterval(vehicleTimer); vehicleTimer = null; live.clearLayers(); S.vehicles = []; S.vehiclesErr = null; S.vehiclesLoaded = false; }
 async function selectTrip(id, line, mode, cat, headsign, originId) {
   stopTripTracking();
   const origin = originId ? stopById(originId) : S.selected;
@@ -398,11 +420,11 @@ async function loadLiveVehicles() {
     const rows = (await res.text()).trim().split(/\r?\n/).map(row => row.split(",")).filter(c => c.length >= 7 && c[0].trim() === vehicleType && c[1].trim() === S.trip.line.trim());
     if (!S.trip || S.trip.id !== id) return;
     S.vehicles = rows.map(c => ({ lat: Number(c[3])/1e6, lon: Number(c[2])/1e6, id: c[6], destination: c[9] || "" })).filter(v => Number.isFinite(v.lat) && Number.isFinite(v.lon));
-    S.vehiclesErr = null; live.eachLayer(layer => { if (layer.options && layer.options.vehicleMarker) live.removeLayer(layer); });
+    S.vehiclesErr = null; S.vehiclesLoaded = true; live.eachLayer(layer => { if (layer.options && layer.options.vehicleMarker) live.removeLayer(layer); });
     const vehicleName = S.trip.mode === "trolley" ? "Troll" : "Buss", vehicleIcon = S.trip.mode === "trolley" ? "🚎" : "🚌";
     S.vehicles.forEach(v => L.marker([v.lat,v.lon], { vehicleMarker:true, icon:L.divIcon({className:"",html:`<span class="vehicle-marker">${vehicleIcon}</span>`,iconSize:[30,30],iconAnchor:[15,15]}) }).bindTooltip(`${vehicleName} ${esc(S.trip.line)}${v.destination ? " · " + esc(v.destination) : ""}`).addTo(live));
     renderPanel();
-  } catch (e) { S.vehiclesErr = e.message; renderPanel(); }
+  } catch (e) { S.vehiclesErr = e.message; S.vehiclesLoaded = true; renderPanel(); }
 }
 
 /* ---------- andmete laadimine ---------- */

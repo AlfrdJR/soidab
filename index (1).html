@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="et">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sõidab – Eesti ühistransport</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX" crossorigin="anonymous">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div class="logo"><i>S</i>Sõidab</div>
+  <button class="ibtn" id="theme" aria-label="Vaheta teemat">☾</button>
+</header>
+<div class="account-position"><button class="btn" id="account">Logi sisse</button></div>
+<div class="account-overlay" id="accountOverlay" hidden>
+  <section class="account-card" role="dialog" aria-modal="true" aria-labelledby="accountTitle">
+    <button class="ibtn account-close" id="accountClose" aria-label="Sulge">×</button>
+    <div class="account-kicker">Sõidab konto</div>
+    <h2 id="accountTitle">Tere tulemast</h2>
+    <p id="accountLead">Loo konto, et sinu lemmikpeatused oleksid ainult sinu omad ja säiliksid selles arvutis.</p>
+    <form class="account-form d-grid gap-3" id="accountForm">
+      <label id="accountUsernameLabel">Kasutajanimi<input class="form-control" id="accountUsername" type="text" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" autocomplete="username" required placeholder="nt mari_tee"></label>
+      <label>Parool<input class="form-control" id="accountPassword" type="password" minlength="8" maxlength="72" autocomplete="current-password" required placeholder="8–72 baiti"></label>
+      <button class="btn btn-primary" id="accountSubmit" type="submit">Logi sisse</button>
+    </form>
+    <button class="btn account-switch" id="accountSwitch" type="button">Loo uus konto</button>
+    <button class="btn" id="accountLogout" type="button" hidden>Logi välja</button>
+    <div class="account-error" id="accountError" role="status"></div>
+    <div class="account-foot" id="accountFoot">Lemmikud salvestatakse sinu kontoga seotud andmebaasi.</div>
+  </section>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+<main class="container-fluid p-0">
+  <div id="mapwrap">
+    <div id="map" role="application" aria-label="Peatuste kaart"></div>
+    <button class="btn" id="locate">◎ Minu asukoht</button>
+    <div id="zoomhint"><span>Suumi lähemale, et näha kõiki peatusi</span></div>
+  </div>
+  <section id="panel">
+    <div class="top gap-2">
+      <input type="search" id="q" placeholder="Otsi peatust (Viru, Balti jaam, Ülemiste…)" aria-label="Otsi peatust nime järgi" autocomplete="off">
+      <div class="row2">
+        <input type="text" class="sm" id="line" placeholder="Liin või sihtkoht (nt 8, Kopli)" aria-label="Filtreeri liini või sihtkoha järgi">
+        <button class="btn" id="reset" hidden>Tühista</button>
+      </div>
+    </div>
+    <div id="content"></div>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+"use strict";
+// Lisa siia Supabase projekti URL ja anon/publishable võti. Service role võtit ei tohi brauserisse panna.
+const SUPABASE_URL = "https://xxlklvflrfpqcreoursv.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_IOvK0klcobuNqaxieCmkBw_pPnTPXol";
+const TOKEN_KEY = "soidab_access_token";
+const supabaseClient = window.supabase && SUPABASE_URL.startsWith("https://") && !SUPABASE_URL.includes("PASTE_") && !SUPABASE_ANON_KEY.includes("PASTE_")
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
+async function soidabRpc(name, args) {
+  if (!supabaseClient) throw new Error("Supabase ühendus puudub. Laadi veebileht uuesti.");
+  const { data, error } = await supabaseClient.rpc(name, args);
+  if (error) {
+    if (error.code === "PGRST202" || error.code === "42883") {
+      throw new Error("Supabase’is puuduvad konto funktsioonid. Käivita supabase/schema.sql Supabase SQL Editoris.");
+    }
+    throw error;
+  }
+  if (data && data.error) throw new Error(data.error);
+  return data || {};
+}
+const API = "https://api.peatus.ee/routing/v1/routers/estonia/index/graphql";
+const TALLINN = [59.437, 24.7536];
+const MODE = { bus: "Buss", tram: "Tramm", trolley: "Troll", train: "Rong" };
+const GPS_VEHICLES = {
+  bus: { feedType: "2", name: "Buss", partitive: "bussi", icon: "🚌" },
+  tram: { feedType: "3", name: "Tramm", partitive: "trammi", icon: "🚋" },
+  trolley: { feedType: "1", name: "Troll", partitive: "trolli", icon: "🚎" },
+};
+const ELRON_VEHICLES_URL = "https://proxy.cors.dev/https://elron.ee/map_data.json";
+const normalizeVehicleLine = (line) => String(line || "").trim().replace(/^t\s*/i, "").toLowerCase();
+const COL = { city: "var(--c-city)", county: "var(--c-county)", train: "var(--c-train)" };
+const MODE_ICON = { bus: "🚌", tram: "🚋", trolley: "🚎", train: "🚆", ferry: "⛴" };
+
+/* ---------- olek ---------- */
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const S = {
+  pos: null, geo: "idle", stops: null, stopsErr: null,
+  filters: { line: "" },
+  favs: [], user: null, pendingFavorite: null,
+  radius: store.get("radius", 800),
+  selected: null, query: "",
+  nearby: null, nearbyErr: null, nearbyLoading: false,
+  favDeps: {}, detail: null, detailErr: null, searchErr: null,
+  searchDeps: {}, searchDepsQuery: null, searchDepsLoading: false, searchDepsError: null,
+  trip: null, tripErr: null, tripReturnSelected: null, tripReturnHasDetail: false, vehicles: [], vehiclesErr: null, vehiclesLoaded: false,
+};
+store.set("filters", S.filters);
+const $ = (id) => document.getElementById(id);
+let accountMode = "login", toastTimer = null;
+function showToast(message) { const el = $("toast"); el.textContent = message; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 3500); }
+function renderAccountButton() { $("account").textContent = S.user ? `@${S.user.username}` : "Logi sisse"; }
+function showAccount(mode = "login") {
+  accountMode = mode; $("accountError").textContent = ""; $("accountOverlay").hidden = false;
+  const signedIn = !!S.user;
+  $("accountTitle").textContent = signedIn ? `Tere, ${S.user.username}!` : mode === "register" ? "Loo endale konto" : "Tere tulemast tagasi";
+  $("accountLead").textContent = signedIn ? "Sinu lemmikpeatused on seotud sinu kontoga." : "Salvesta lemmikpeatused oma kontole. Sisselogimiseks piisab kasutajanimest ja paroolist.";
+  $("accountForm").hidden = signedIn; $("accountSwitch").hidden = signedIn; $("accountLogout").hidden = !signedIn;
+  $("accountSubmit").textContent = mode === "register" ? "Loo konto" : "Logi sisse";
+  $("accountSwitch").textContent = mode === "register" ? "Mul on juba konto" : "Loo uus konto";
+  $("accountPassword").autocomplete = mode === "register" ? "new-password" : "current-password";
+  $("accountUsernameLabel").hidden = false;
+  $("accountUsername").required = true;
+  $("accountFoot").textContent = "Konto ja lemmikpeatused salvestatakse Supabase’i andmebaasi.";
+  if (!signedIn) setTimeout(() => $("accountUsername").focus(), 0);
+}
+async function loadSupabaseFavorites() {
+  const data = await soidabRpc("soidab_favorites", { p_token: localStorage.getItem(TOKEN_KEY) || "" });
+  S.favs = data.favorites || [];
+}
+async function saveSupabaseFavorite(favorite, removing) {
+  const token = localStorage.getItem(TOKEN_KEY) || "";
+  if (removing) await soidabRpc("soidab_favorite_delete", { p_token: token, p_stop_id: favorite.id });
+  else await soidabRpc("soidab_favorite_upsert", { p_token: token, p_favorite: favorite });
+}
+async function restoreAccount() {
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token || !supabaseClient) return;
+  try {
+    const data = await soidabRpc("soidab_me", { p_token: token });
+    S.user = data.user;
+    await loadSupabaseFavorites();
+    renderAccountButton(); await loadFavDeps(); renderPanel(); drawHot();
+  } catch (error) {
+    localStorage.removeItem(TOKEN_KEY);
+    S.user = null; S.favs = [];
+    showToast(`Sisselogimine aegus: ${error.message}`);
+  }
+}
+async function submitAccount(e) {
+  e.preventDefault(); $("accountError").textContent = "";
+  const username = $("accountUsername").value.trim(), password = $("accountPassword").value;
+  const submit = $("accountSubmit"); submit.disabled = true;
+  try {
+    const data = await soidabRpc(accountMode === "register" ? "soidab_register" : "soidab_login", { p_username: username, p_password: password });
+    if (!data.token || !data.user) throw new Error("Konto vastus oli vigane. Käivita Supabase'is uus supabase/schema.sql.");
+    localStorage.setItem(TOKEN_KEY, data.token);
+    S.user = data.user;
+    await loadSupabaseFavorites();
+    $("accountPassword").value = ""; $("accountOverlay").hidden = true; renderAccountButton();
+    await loadFavDeps(); renderPanel(); drawHot();
+    if (S.pendingFavorite) { const stop = S.pendingFavorite; S.pendingFavorite = null; await toggleFav(stop); }
+    showToast(`Tere tulemast, ${S.user.username}!`);
+  } catch (err) { $("accountError").textContent = err.message || "Konto loomine ebaõnnestus."; }
+  finally { submit.disabled = false; }
+}
+async function logout() {
+  const token = localStorage.getItem(TOKEN_KEY) || "";
+  try { await soidabRpc("soidab_logout", { p_token: token }); } catch {}
+  localStorage.removeItem(TOKEN_KEY);
+  S.user = null; S.favs = []; S.favDeps = {}; S.pendingFavorite = null;
+  renderAccountButton(); $("accountOverlay").hidden = true; renderPanel(); drawHot(); showToast("Logisid välja.");
+}
+$("account").addEventListener("click", () => showAccount("login"));
+$("accountClose").addEventListener("click", () => { $("accountOverlay").hidden = true; S.pendingFavorite = null; });
+$("accountOverlay").addEventListener("click", (e) => { if (e.target.id === "accountOverlay") { e.currentTarget.hidden = true; S.pendingFavorite = null; } });
+$("accountSwitch").addEventListener("click", () => showAccount(accountMode === "login" ? "register" : "login"));
+$("accountForm").addEventListener("submit", submitAccount);
+$("accountLogout").addEventListener("click", logout);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const tf = new Intl.DateTimeFormat("et-EE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Tallinn" });
+const fmtTime = (ts) => tf.format(new Date(ts));
+const norm = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const fmtDist = (m) => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace(".", ",")} km`;
+function dist(a, b, c, d) {
+  const r = (x) => x * Math.PI / 180, h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(h));
+}
+function decodePolyline(encoded) {
+  const pts = []; let i = 0, lat = 0, lon = 0;
+  while (i < encoded.length) {
+    let b, shift = 0, result = 0;
+    do { b = encoded.charCodeAt(i++) - 63; result |= (b & 31) << shift; shift += 5; } while (b >= 32 && i < encoded.length);
+    lat += result & 1 ? ~(result >> 1) : result >> 1;
+    shift = 0; result = 0;
+    do { b = encoded.charCodeAt(i++) - 63; result |= (b & 31) << shift; shift += 5; } while (b >= 32 && i < encoded.length);
+    lon += result & 1 ? ~(result >> 1) : result >> 1;
+    pts.push([lat / 1e5, lon / 1e5]);
+  }
+  return pts;
+}
+
+/* ---------- API ---------- */
+async function gql(query, variables) {
+  const res = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query, variables }) });
+  if (!res.ok) throw new Error("Peatus.ee API vastas koodiga " + res.status);
+  const j = await res.json();
+  if (j.errors && !j.data) throw new Error(j.errors[0].message);
+  return j.data;
+}
+async function loadStops() {
+  try {
+    const d = await gql("{ stops { gtfsId name lat lon code desc } }");
+    S.stops = d.stops.filter((s) => s.name && typeof s.lat === "number").map((s) => ({ id: s.gtfsId, name: s.name, lat: s.lat, lon: s.lon, code: s.code, desc: s.desc, norm: norm(s.name) }));
+  } catch (e) {
+    S.stopsErr = e instanceof TypeError
+      ? "Brauser blokeeris päringu Peatus.ee API-le (CORS). Ava leht kohalikust serverist (nt `npx serve`) või kasuta Next.js versiooni."
+      : e.message;
+  }
+  refreshAll(); loadBase();
+}
+function toMode(m, agency = "", short = "") {
+  m = (m || "").toUpperCase();
+  if (m === "RAIL" || m === "SUBWAY") return "train";
+  if (m === "TRAM") return "tram";
+  if (m === "TROLLEY" || m === "TROLLEYBUS") return "trolley";
+  if (m === "FERRY") return "ferry";
+  // Peatus.ee märgib taastatud Tallinna trolliliinid GTFS-is bussidena.
+  const line = String(short || "").trim().replace(/^T\s*/i, "");
+  if (/tallinn|tlt/i.test(agency) && ["72", "81", "83", "84", "85"].includes(line)) return "trolley";
+  return "bus";
+}
+// Linna/maaliini eristus kasutab vedaja nime ja vajadusel lühikest liininumbrit.
+function toCat(mode, agency, short) {
+  if (mode === "train") return "train";
+  if (mode === "tram" || mode === "trolley") return "city";
+  if (mode === "ferry") return "county";
+  if (agency && /linnatransp|linnaliin|tallinna (linna)?trans|tartu (linna)?trans|p[äa]rnu (linna)?trans|city/i.test(agency)) return "city";
+  if (short && /^\d{1,2}[A-Za-z]?$/.test(short.trim())) return "city";
+  return "county";
+}
+function mapST(st, i) {
+  const r = st.trip && st.trip.route, agency = r && r.agency && r.agency.name, mode = toMode(r && r.mode, agency, r && r.shortName);
+  const sched = (st.serviceDay + st.scheduledDeparture) * 1000;
+  const act = (st.serviceDay + (st.realtime ? st.realtimeDeparture : st.scheduledDeparture)) * 1000;
+  return {
+    id: ((r && r.gtfsId) || "") + sched + i, tripId: st.trip && st.trip.gtfsId, line: ((r && (r.shortName || r.longName)) || "?").trim(),
+    headsign: (st.headsign || (st.trip && st.trip.tripHeadsign) || (r && r.longName) || "").trim(),
+    mode, cat: toCat(mode, agency, r && r.shortName), agency, ts: act, sched, rt: !!st.realtime,
+    delay: st.realtime ? st.realtimeDeparture - st.scheduledDeparture : 0, cancelled: st.realtimeState === "CANCELED",
+  };
+}
+async function fetchDeps(ids, n, range) {
+  if (!ids.length) return {};
+  const vars = {}, defs = [], fields = [];
+  ids.forEach((id, i) => {
+    vars["i" + i] = id; defs.push(`$i${i}: String!`);
+    fields.push(`s${i}: stop(id: $i${i}) { stoptimesWithoutPatterns(numberOfDepartures: ${n}, timeRange: ${range}) { scheduledDeparture realtimeDeparture realtime realtimeState serviceDay headsign trip { gtfsId tripHeadsign route { gtfsId shortName longName mode agency { name } } } } }`);
+  });
+  const d = await gql(`query(${defs.join(",")}) { ${fields.join("\n")} }`, vars);
+  const out = {};
+  ids.forEach((id, i) => { out[id] = ((d["s" + i] && d["s" + i].stoptimesWithoutPatterns) || []).map(mapST).sort((a, b) => a.ts - b.ts); });
+  return out;
+}
+let searchRequest = 0;
+function loadSearchDeps(query, results) {
+  if (!filtersActive() || S.searchDepsQuery === query) return;
+  S.searchDepsQuery = query; S.searchDepsLoading = true; S.searchDepsError = null;
+  const request = ++searchRequest;
+  fetchDeps(results.map((x) => x.s.id), 6, 10800).then((deps) => {
+    if (request !== searchRequest) return;
+    S.searchDeps = deps; S.searchDepsLoading = false; renderPanel();
+  }).catch((error) => {
+    if (request !== searchRequest) return;
+    S.searchDepsLoading = false; S.searchDepsError = error.message; renderPanel();
+  });
+}
+
+/* ---------- filtrid (töötavad koos) ---------- */
+const filtersActive = () => S.filters.line.trim();
+function applyF(deps) {
+  const q = S.filters.line.trim().toLowerCase();
+  return deps.filter((d) => !q || d.line.toLowerCase().startsWith(q) || d.headsign.toLowerCase().includes(q));
+}
+function setFilters() { store.set("filters", S.filters); renderPanel(); loadBase(); if (!S.nearby) loadNearby(); drawHot(); }
+$("line").addEventListener("input", (e) => { S.filters.line = e.target.value; $("reset").hidden = !filtersActive(); renderPanel(); drawHot(); });
+$("reset").addEventListener("click", () => { S.filters.line = ""; $("line").value = ""; setFilters(); });
+
+/* ---------- lemmikud ---------- */
+const isFav = (id) => S.favs.some((f) => f.id === id);
+function toggleFav(stop) {
+  if (!S.user) { S.pendingFavorite = stop; showAccount("register"); return; }
+  const removing = isFav(stop.id), favorite = { id: stop.id, name: stop.name, lat: stop.lat, lon: stop.lon, code: stop.code, desc: stop.desc };
+  const button = document.querySelector(`[data-fav="${CSS.escape(stop.id)}"]`); if (button) button.disabled = true;
+  saveSupabaseFavorite(favorite, removing)
+    .then(() => {
+      S.favs = removing ? S.favs.filter((f) => f.id !== stop.id) : [...S.favs, favorite];
+      if (removing) delete S.favDeps[stop.id]; else loadFavDeps();
+      renderPanel(); drawHot();
+    })
+    .catch((e) => showToast(e.status === 401 ? "Logi sisse, et lemmikuid salvestada." : `Lemmikut ei saanud salvestada: ${e.message}`))
+    .finally(() => { if (button) button.disabled = false; });
+}
+
+/* ---------- renderdamine ---------- */
+function depRow(d, now, originId) {
+  const mins = Math.round((d.ts - now) / 60000);
+  const main = d.cancelled ? "Tühistatud" : mins <= 0 ? "Nüüd" : mins < 60 ? mins + " min" : fmtTime(d.ts);
+  const late = d.rt && d.delay > 0;
+  const delta = Math.max(1, Math.round(Math.abs(d.delay) / 60));
+  const sub = d.rt
+    ? `<span class="live"></span>${late ? `<s>${fmtTime(d.sched)}</s> <b class="late-time">−${fmtTime(d.ts)}</b> · hilineb ${delta} min` : d.delay < 0 ? `${fmtTime(d.ts)} · ${delta} min varem` : "reaalajas"}`
+    : `◷ ${fmtTime(d.sched)} · plaan`;
+  return `<li><button class="dep pick" data-trip="${esc(d.tripId || "")}" data-origin="${esc(originId || "")}" data-line="${esc(d.line)}" data-mode="${esc(d.mode)}" data-cat="${esc(d.cat)}" data-agency="${esc(d.agency || "")}" data-headsign="${esc(d.headsign)}"><span class="badge" style="--col:${COL[d.cat]}" title="${esc(MODE[d.mode] || "")}${d.agency ? " · " + esc(d.agency) : ""}">${MODE_ICON[d.mode] || ""} ${esc(d.line)}</span>
+    <span class="hs ${d.cancelled ? "x" : ""}">${esc(d.headsign) || "—"}</span>
+    <span class="tm"><b class="${d.cancelled ? "x" : ""}">${main}</b><small>${sub}</small></span></button></li>`;
+}
+function card(stop, distance, deps, loading) {
+  const meta = [distance != null ? fmtDist(distance) : null, stop.desc, stop.code ? "peatus " + stop.code : null].filter(Boolean).join(" · ");
+  const now = Date.now(), f = isFav(stop.id);
+  return `<article class="card"><div class="card-h"><button class="t" data-open="${esc(stop.id)}"><h3>${esc(stop.name)}</h3><div class="sub">${esc(meta) || "&nbsp;"}</div></button>
+    <button class="ibtn star" data-fav="${esc(stop.id)}" aria-pressed="${f}" aria-label="${f ? "Eemalda lemmikutest" : "Lisa lemmikuks"}: ${esc(stop.name)}">${f ? "★" : "☆"}</button></div>
+    ${deps.length ? `<ul>${deps.slice(0, 3).map((d) => depRow(d, now, stop.id)).join("")}</ul>` : `<p class="note departure-note">${loading ? "Laen väljumisi…" : "Lähitundidel selle filtriga väljumisi pole."}</p>`}</article>`;
+}
+const stopById = (id) => (S.stops && S.stops.find((s) => s.id === id)) || S.favs.find((f) => f.id === id) || (S.nearby || []).map((n) => n.stop).find((s) => s.id === id);
+
+function renderPanel() {
+  const el = $("content"), keep = el.scrollTop;
+  const q = S.query.trim();
+  if (S.trip) {
+    const t = S.trip;
+    el.innerHTML = `<div class="detail-h"><button class="ibtn" data-trip-back aria-label="Tagasi">←</button><div class="flex-grow-truncate"><h2>${esc(t.mode ? MODE[t.mode] : "Liin")} ${esc(t.line)} · ${esc(t.headsign)}</h2><div class="sub">Marsruut ja reaalaja asukohad</div></div></div>
+      <p class="note">${S.tripErr ? esc(S.tripErr) : t.stops ? `${t.stops.length} peatust marsruudil` : "Laen marsruuti…"}</p>
+      ${t.mode === "train" ? (S.vehiclesErr ? `<p class="note">Elroni rongide asukohti ei saa laadida: ${esc(S.vehiclesErr)}</p>` : `<p class="note">${S.vehicles.length ? `<span class="live live-inline"></span>Elroni reaalaja kaardil ${S.vehicles.length} rongi · uuendatakse iga 10 s` : S.vehiclesLoaded ? "Elroni kaardil pole praegu sõitvaid ronge." : '<span class="live live-inline"></span>Otsin Elroni rongide asukohti…'}</p>`) : GPS_VEHICLES[t.mode] && t.cat === "city" && (t.mode !== "bus" || /tallinn|tlt/i.test(t.agency || "")) ? (S.vehiclesErr ? `<p class="note">${GPS_VEHICLES[t.mode].name} asukohti ei saa laadida: ${esc(S.vehiclesErr)}</p>` : `<p class="note">${S.vehicles.length ? `<span class="live live-inline"></span>${S.vehicles.length} liini ${esc(t.line)} ${GPS_VEHICLES[t.mode].partitive} kaardil · uuendatakse iga 10 s` : S.vehiclesLoaded ? `Praegu ei leitud liini ${esc(t.line)} ${GPS_VEHICLES[t.mode].partitive} GPS-asukohta.` : `<span class="live live-inline"></span>Otsin liini ${esc(t.line)} ${GPS_VEHICLES[t.mode].partitive} asukohta…`}</p>`) : `<p class="note">${t.cat === "county" ? "Maaliini GPS-asukoht pole selles rakenduses saadaval." : "Selle liini GPS-asukoht pole saadaval."} Väljumisajad on Peatus.ee reaalajas.</p>`}
+      ${t.stops ? `<ol class="route-stops" aria-label="Marsruudi peatused">${t.stops.map((st,i)=>`<li class="route-stop"><span class="route-stop-no">${i+1}</span><span class="route-stop-name">${esc(st.name)}</span></li>`).join("")}</ol>` : ""}`;
+  } else if (S.selected) {
+    const s = S.selected, f = isFav(s.id), deps = applyF(S.detail || []);
+    el.innerHTML = `<div class="detail-h"><button class="ibtn" data-back aria-label="Tagasi">←</button><div class="flex-grow-truncate"><h2>${esc(s.name)}</h2><div class="sub">${esc([s.desc, s.code ? "peatus " + s.code : null].filter(Boolean).join(" · ") || "Peatus")}</div></div>
+      <button class="ibtn star" data-fav="${esc(s.id)}" aria-pressed="${f}" aria-label="${f ? "Eemalda lemmikutest" : "Lisa lemmikuks"}">${f ? "★" : "☆"}</button></div>
+      <div class="stop-departures">${S.detailErr ? `<p class="note err" role="alert">Väljumisi ei õnnestunud laadida: ${esc(S.detailErr)}</p>` : S.detail === null ? '<p class="note">Laen väljumisi…</p>' : deps.length === 0 ? `<p class="note">${filtersActive() ? "Selle liini või sihtkohaga järgmise 8 tunni jooksul väljumisi pole. Tühista otsing, et näha kõiki." : "Järgmise 8 tunni jooksul väljumisi pole."}</p>` : `<ul>${deps.slice(0, 40).map((d) => depRow(d, Date.now(), s.id)).join("")}</ul>`}</div>`;
+  } else if (q.length >= 2) {
+    if (!S.stops) { el.innerHTML = `<p class="note ${S.stopsErr ? "err" : ""}">${esc(S.stopsErr || "Laen peatuste nimekirja…")}</p>`; return; }
+    const tokens = norm(q).split(/\s+/).filter(Boolean), nq = norm(q);
+    const res = S.stops.filter((s) => tokens.every((t) => s.norm.includes(t))).map((s) => ({
+      s, score: s.norm === nq ? 0 : s.norm.startsWith(nq) ? 1 : s.norm.split(/\s+/).some((w) => w.startsWith(tokens[0])) ? 2 : 3,
+      d: S.pos ? dist(S.pos.lat, S.pos.lon, s.lat, s.lon) : 0,
+    })).sort((a, b) => a.score - b.score || a.d - b.d || a.s.name.length - b.s.name.length).slice(0, 25);
+    if (filtersActive() && res.length) loadSearchDeps(q, res);
+    else if (S.searchDepsQuery !== q) S.searchDepsError = null;
+    const filteredRes = filtersActive() ? res.filter(({ s }) => applyF(S.searchDeps[s.id] || []).length) : res;
+    el.innerHTML = filtersActive() && S.searchDepsLoading && S.searchDepsQuery === q
+      ? '<p class="note">Laen valitud liigi või liiniga väljumisi…</p>'
+      : S.searchDepsError && filtersActive()
+        ? `<p class="note err">Väljumisi ei saanud filtriga otsida: ${esc(S.searchDepsError)}</p>`
+        : filteredRes.length ? filteredRes.map(({ s, d }) => `<button class="res" data-open="${esc(s.id)}"><span class="result-copy"><span class="result-name">${esc(s.name)}</span><span class="sub result-description">${esc([s.desc, s.code ? "peatus " + s.code : null].filter(Boolean).join(" · ")) || "&nbsp;"}</span></span>${S.pos ? `<span class="sub">${fmtDist(d)}</span>` : ""}</button>`).join("")
+          : `<p class="note">${filtersActive() ? "Nende peatuste juures selle liini või sihtkohaga väljumisi ei leidu." : `„${esc(q)}“ kohta peatusi ei leitud. Proovi lühemat nime.`}</p>`;
+  } else {
+    let h = '<h2 class="sec">Lemmikud</h2>';
+    const visibleFavs = S.favs.filter((f) => !filtersActive() || applyF(S.favDeps[f.id] || []).length);
+    h += visibleFavs.length ? visibleFavs.map((f) => card(f, null, applyF(S.favDeps[f.id] || []), !(f.id in S.favDeps))).join("") : `<p class="note">${filtersActive() && S.favs.length ? "Selle liini või sihtkohaga lemmikpeatustest väljumisi ei leidu." : "Vajuta peatuse juures tärnile, et see siia salvestada."}</p>`;
+    h += `<h2 class="sec">Lähimad peatused${S.pos ? `<select class="sm" id="radius" aria-label="Otsingu raadius">${[300, 500, 800, 1500, 3000].map((r) => `<option value="${r}" ${r === S.radius ? "selected" : ""}>${r >= 1000 ? r / 1000 + " km" : r + " m"}</option>`).join("")}</select>` : ""}</h2>`;
+    if (!S.pos) {
+      h += S.geo === "loading" ? '<p class="note">Küsin asukohta…</p>' : `<div class="box"><p class="box-message">${S.geo === "denied" ? "Asukoha luba on keelatud. Luba see brauseri aadressiriba lukuikooni alt või otsi peatust nime järgi." : "Asukohta ei õnnestunud tuvastada. Otsi peatust nime järgi või liigu kaardil."}</p><button class="btn p geo-retry" data-geo>Proovi uuesti</button></div>`;
+    } else if (S.stopsErr) h += `<p class="note err" role="alert">${esc(S.stopsErr)}</p>`;
+    else if (S.nearbyErr) h += `<p class="note err" role="alert">Peatuste laadimine ebaõnnestus: ${esc(S.nearbyErr)}</p>`;
+    else if (!S.nearby) h += '<p class="note">Laen lähimaid peatusi…</p>';
+    else {
+      const list = S.nearby.map((n) => ({ ...n, deps: applyF(n.deps) })).filter((n) => !filtersActive() || n.deps.length).slice(0, 10);
+      h += list.length ? list.map((n) => card(n.stop, n.distance, n.deps)).join("") : `<p class="note">${filtersActive() ? "Selle liini või sihtkohaga lähedal väljumisi ei leidu." : "Selles raadiuses pole lähitundidel väljumisi. Suurenda raadiust."}</p>`;
+    }
+    el.innerHTML = h;
+  }
+  el.scrollTop = keep;
+}
+$("content").addEventListener("click", (e) => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.open) { const s = stopById(t.dataset.open); if (s) select(s); }
+  else if (t.dataset.trip !== undefined) { if (t.dataset.trip) selectTrip(t.dataset.trip, t.dataset.line, t.dataset.mode, t.dataset.cat, t.dataset.headsign, t.dataset.origin, t.dataset.agency); }
+  else if (t.hasAttribute("data-trip-back")) { stopTripTracking(); S.trip = null; S.selected = S.tripReturnSelected; S.tripReturnSelected = null; if (S.selected && !S.tripReturnHasDetail) { S.detail = null; S.detailErr = null; } S.tripReturnHasDetail = false; renderPanel(); drawHot(); if (S.selected) { map.flyTo([S.selected.lat, S.selected.lon], Math.max(map.getZoom(), 16), { duration: 0.6 }); if (S.detail === null) loadDetail(); } }
+  else if (t.dataset.fav) { const s = stopById(t.dataset.fav); if (s) toggleFav(s); }
+  else if (t.hasAttribute("data-back")) { S.selected = null; drawHot(); renderPanel(); }
+  else if (t.hasAttribute("data-geo")) locate();
+});
+$("content").addEventListener("change", (e) => { if (e.target.id === "radius") { S.radius = +e.target.value; store.set("radius", S.radius); S.nearby = null; renderPanel(); loadNearby(); } });
+$("q").addEventListener("input", (e) => { S.query = e.target.value; if (S.selected && S.query) { S.selected = null; drawHot(); } renderPanel(); });
+
+function select(s) {
+  stopTripTracking(); S.trip = null;
+  S.tripReturnSelected = null; S.tripReturnHasDetail = false;
+  S.selected = { id: s.id, name: s.name, lat: s.lat, lon: s.lon, code: s.code, desc: s.desc };
+  S.query = ""; $("q").value = ""; S.detail = null; S.detailErr = null;
+  renderPanel(); drawHot(); loadDetail();
+  map.flyTo([s.lat, s.lon], Math.max(map.getZoom(), 16), { duration: 0.6 });
+}
+
+let vehicleTimer = null;
+function stopTripTracking() { if (vehicleTimer) clearInterval(vehicleTimer); vehicleTimer = null; live.clearLayers(); S.vehicles = []; S.vehiclesErr = null; S.vehiclesLoaded = false; }
+async function selectTrip(id, line, mode, cat, headsign, originId, agency) {
+  stopTripTracking();
+  const origin = originId ? stopById(originId) : S.selected;
+  S.tripReturnHasDetail = !!(origin && S.selected && S.selected.id === origin.id);
+  S.tripReturnSelected = origin ? { id: origin.id, name: origin.name, lat: origin.lat, lon: origin.lon, code: origin.code, desc: origin.desc } : null;
+  S.selected = null; S.tripErr = null; S.trip = { id, line, mode, cat, headsign, agency, stops: null }; renderPanel(); drawHot();
+  try {
+    let d;
+    try { d = await gql(`query($id: String!) { trip(id: $id) { tripGeometry { points } stoptimes { stop { name lat lon } } } }`, { id }); }
+    catch { d = await gql(`query($id: String!) { trip(id: $id) { geometry stoptimes { stop { name lat lon } } } }`, { id }); }
+    if (!S.trip || S.trip.id !== id) return;
+    S.trip.stops = (d.trip && d.trip.stoptimes || []).map(x => x.stop).filter(x => x && Number.isFinite(x.lat) && Number.isFinite(x.lon));
+    const pts = d.trip && d.trip.tripGeometry && d.trip.tripGeometry.points ? decodePolyline(d.trip.tripGeometry.points) : (d.trip && Array.isArray(d.trip.geometry) ? d.trip.geometry : []);
+    S.trip.path = pts.length ? pts : S.trip.stops.map(x => [x.lat,x.lon]);
+    if (S.trip.path.length) {
+      L.polyline(S.trip.path, { color: mode === "train" ? "#6d3fd0" : (mode === "bus" || mode === "trolley") ? "#0b8a7a" : "#c2620a", weight: 5, opacity: .85 }).addTo(live);
+      S.trip.stops.forEach((st,i)=>L.marker([st.lat,st.lon],{icon:L.divIcon({className:"",html:`<span class="route-map-number">${i+1}</span>`,iconSize:[28,28],iconAnchor:[14,14]}),title:`${i+1}. ${st.name}`}).bindTooltip(`${i+1}. ${esc(st.name)}`,{direction:"top",offset:[0,-12]}).addTo(live));
+      map.fitBounds(L.latLngBounds(S.trip.path), { padding: [32,32], maxZoom: 15 });
+    }
+    renderPanel();
+  } catch (e) { if (S.trip && S.trip.id === id) { S.tripErr = e.message; renderPanel(); } }
+  if ((mode === "train" || GPS_VEHICLES[mode] && cat === "city" && (mode !== "bus" || /tallinn|tlt/i.test(agency || ""))) && S.trip && S.trip.id === id) { await loadLiveVehicles(); vehicleTimer = setInterval(loadLiveVehicles, 10000); }
+}
+async function loadLiveVehicles() {
+  if (!S.trip) return;
+  if (S.trip.mode === "train") {
+    try {
+      const id = S.trip.id;
+      const res = await fetch(ELRON_VEHICLES_URL, { cache: "no-store", credentials: "omit" });
+      if (!res.ok) throw new Error(`Elroni teenus vastas koodiga ${res.status}${res.headers.get("X-Cors-Error") ? ` (${res.headers.get("X-Cors-Error")})` : ""}`);
+      const feed = await res.json();
+      if (Number(feed.status) !== 1) throw new Error("Elroni asukohaandmed pole praegu saadaval.");
+      const trainData = Array.isArray(feed.data) ? feed.data : feed.data && /pole andmeid/i.test(feed.data.text || "") ? [] : null;
+      if (!trainData) throw new Error("Elroni asukohaandmete vorming ei olnud oodatud.");
+      if (!S.trip || S.trip.id !== id) return;
+      const destination = String(S.trip.headsign || "").toLowerCase().replace(/[^a-z0-9õäöüšž]/g, "");
+      const relevantTrains = destination ? trainData.filter(t => String(t.liin || "").toLowerCase().replace(/[^a-z0-9õäöüšž]/g, "").includes(destination)) : [];
+      const trainsToShow = relevantTrains.length ? relevantTrains : trainData;
+      const shouldFitVehicles = !S.vehiclesLoaded;
+      S.vehicles = trainsToShow.map(t => ({ lat: Number(t.latitude), lon: Number(t.longitude), id: t.reis, route: t.liin || "", lastStop: t.viimane_peatus || "", delay: Number(t.erinevus_plaanist), updated: t.asukoha_uuendus || "" })).filter(v => Number.isFinite(v.lat) && Number.isFinite(v.lon) && v.lat !== 0 && v.lon !== 0);
+      S.vehiclesErr = null; S.vehiclesLoaded = true;
+      live.eachLayer(layer => { if (layer.options && layer.options.vehicleMarker) live.removeLayer(layer); });
+      S.vehicles.forEach(v => {
+        const delay = Number.isFinite(v.delay) && v.delay > 0 ? ` · hilineb ${v.delay} min` : "";
+        const title = `Elroni rong ${v.id}${v.route ? ` · ${v.route}` : ""}${v.lastStop ? ` · viimane peatus ${v.lastStop}` : ""}${delay}`;
+        L.marker([v.lat,v.lon], { vehicleMarker:true, icon:L.divIcon({className:"",html:'<span class="vehicle-marker">🚆</span>',iconSize:[30,30],iconAnchor:[15,15]}) }).bindTooltip(esc(title)).addTo(live);
+      });
+      if (shouldFitVehicles && S.vehicles.length) {
+        const points = [...(S.trip.path || []), ...S.vehicles.map(v => [v.lat,v.lon])];
+        map.fitBounds(L.latLngBounds(points), { padding:[40,40], maxZoom:10 });
+      }
+      renderPanel();
+    } catch (e) { S.vehiclesErr = e.message; S.vehiclesLoaded = true; renderPanel(); }
+    return;
+  }
+  if (!GPS_VEHICLES[S.trip.mode] || S.trip.cat !== "city") return;
+  if (S.trip.mode === "bus" && !/tallinn|tlt/i.test(S.trip.agency || "")) {
+    S.vehiclesErr = "Selle bussiliini GPS-voog pole ühendatud."; S.vehiclesLoaded = true; renderPanel(); return;
+  }
+  try {
+    const id = S.trip.id;
+    const res = await fetch("https://proxy.cors.dev/https://transport.tallinn.ee/gps.txt", { cache: "no-store", credentials: "omit" });
+    if (!res.ok) throw new Error(`GPS-teenus vastas koodiga ${res.status}${res.headers.get("X-Cors-Error") ? ` (${res.headers.get("X-Cors-Error")})` : ""}`);
+    const vehicleType = GPS_VEHICLES[S.trip.mode].feedType;
+    const routeLine = normalizeVehicleLine(S.trip.line);
+    const typeRows = (await res.text()).trim().split(/\r?\n/).map(row => row.split(",")).filter(c => c.length >= 7 && c[0].trim() === vehicleType);
+    const matchingRows = typeRows.filter(c => normalizeVehicleLine(c[1]) === routeLine);
+    const rows = matchingRows.length ? matchingRows : typeRows;
+    if (!S.trip || S.trip.id !== id) return;
+    const shouldFitVehicles = !S.vehiclesLoaded;
+    S.vehicles = rows.map(c => ({ lat: Number(c[3])/1e6, lon: Number(c[2])/1e6, id: c[6], destination: c[9] || "" })).filter(v => Number.isFinite(v.lat) && Number.isFinite(v.lon));
+    S.vehiclesErr = null; S.vehiclesLoaded = true; live.eachLayer(layer => { if (layer.options && layer.options.vehicleMarker) live.removeLayer(layer); });
+    const vehicle = GPS_VEHICLES[S.trip.mode];
+    S.vehicles.forEach(v => L.marker([v.lat,v.lon], { vehicleMarker:true, icon:L.divIcon({className:"",html:`<span class="vehicle-marker">${vehicle.icon}</span>`,iconSize:[30,30],iconAnchor:[15,15]}) }).bindTooltip(`${vehicle.name} ${esc(S.trip.line)}${v.destination ? " · " + esc(v.destination) : ""}`).addTo(live));
+    if (shouldFitVehicles && S.vehicles.length) {
+      const points = [...(S.trip.path || []), ...S.vehicles.map(v => [v.lat,v.lon])];
+      map.fitBounds(L.latLngBounds(points), { padding:[40,40], maxZoom:15 });
+    }
+    renderPanel();
+  } catch (e) { S.vehiclesErr = e.message; S.vehiclesLoaded = true; renderPanel(); }
+}
+
+/* ---------- andmete laadimine ---------- */
+async function loadNearby() {
+  if (!S.pos || !S.stops) return;
+  try {
+    const { lat, lon } = S.pos, dLat = S.radius / 111320, dLon = S.radius / (111320 * Math.cos(lat * Math.PI / 180));
+    const cand = S.stops.filter((s) => Math.abs(s.lat - lat) <= dLat && Math.abs(s.lon - lon) <= dLon)
+      .map((s) => ({ stop: s, distance: dist(lat, lon, s.lat, s.lon) })).filter((c) => c.distance <= S.radius)
+      .sort((a, b) => a.distance - b.distance).slice(0, 30);
+    const deps = await fetchDeps(cand.map((c) => c.stop.id), 6, 10800);
+    S.nearby = cand.map((c) => ({ ...c, deps: deps[c.stop.id] || [] })).filter((c) => c.deps.length);
+    S.nearbyErr = null;
+  } catch (e) { S.nearbyErr = e.message; }
+  renderPanel(); drawHot();
+}
+async function loadFavDeps() {
+  if (!S.favs.length) return;
+  try { S.favDeps = await fetchDeps(S.favs.map((f) => f.id), 6, 10800); renderPanel(); drawHot(); } catch {}
+}
+async function loadDetail() {
+  if (!S.selected) return;
+  const id = S.selected.id;
+  try { const d = await fetchDeps([id], 40, 28800); if (S.selected && S.selected.id === id) { S.detail = d[id] || []; S.detailErr = null; } }
+  catch (e) { if (S.selected && S.selected.id === id) S.detailErr = e.message; }
+  renderPanel();
+}
+function refreshAll() { loadNearby(); loadFavDeps(); loadDetail(); renderPanel(); }
+setInterval(() => { if (!document.hidden) refreshAll(); }, 30000);
+setInterval(() => { if (!document.hidden) renderPanel(); }, 15000);
+
+/* ---------- geolokatsioon ---------- */
+let first = true;
+function locate() {
+  if (!("geolocation" in navigator)) { S.geo = "unavailable"; renderPanel(); return; }
+  S.geo = "loading"; renderPanel();
+  navigator.geolocation.getCurrentPosition((p) => {
+    S.pos = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }; S.geo = "granted";
+    drawUser();
+    if (first) { first = false; map.setView([S.pos.lat, S.pos.lon], 16); fitDone = false; } else map.flyTo([S.pos.lat, S.pos.lon], 16, { duration: .6 });
+    loadNearby();
+  }, (e) => { S.geo = e.code === 1 ? "denied" : "unavailable"; renderPanel(); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+}
+$("locate").addEventListener("click", () => S.pos ? map.flyTo([S.pos.lat, S.pos.lon], 16, { duration: .6 }) : locate());
+
+/* ---------- kaart ---------- */
+const map = L.map("map", { zoomControl: false }).setView(TALLINN, 13);
+L.control.zoom({ position: "bottomright" }).addTo(map);
+// OSM-i plaadiserver blokeerib päringud ilma Refererita (leht avatud failina, file://).
+// Seetõttu: http(s) kaudu OSM, failina avades Esri tänavakaart (võtit pole vaja).
+const viaFile = location.protocol === "file:";
+L.tileLayer(viaFile
+  ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}"
+  : "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  { maxZoom: 19, attribution: viaFile ? 'Tiles &copy; Esri' : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+const base = L.layerGroup().addTo(map), hot = L.layerGroup().addTo(map), me = L.layerGroup().addTo(map), live = L.layerGroup().addTo(map);
+let hotIds = new Set(), fitDone = false;
+new ResizeObserver(() => map.invalidateSize()).observe($("map"));
+
+function loadBase() {
+  base.clearLayers();
+  if (S.trip) { $("zoomhint").style.display = "none"; return; }
+  if (filtersActive()) { $("zoomhint").style.display = "none"; return; }
+  if (map.getZoom() < 14) { $("zoomhint").style.display = "block"; return; }
+  $("zoomhint").style.display = "none";
+  if (!S.stops) return;
+  const b = map.getBounds(); let n = 0;
+  for (const s of S.stops) {
+    if (s.lat < b.getSouth() || s.lat > b.getNorth() || s.lon < b.getWest() || s.lon > b.getEast() || hotIds.has(s.id)) continue;
+    L.circleMarker([s.lat, s.lon], { radius: 6, weight: 2, color: "#fff", fillColor: "#475569", fillOpacity: .95 })
+      .bindTooltip(s.name, { direction: "top", offset: [0, -6] }).on("click", () => select(s)).addTo(base);
+    if (++n >= 400) break;
+  }
+}
+let bt; map.on("moveend", () => { clearTimeout(bt); bt = setTimeout(loadBase, 250); });
+
+function drawHot() {
+  hot.clearLayers(); hotIds = new Set();
+  if (S.trip) { loadBase(); return; }
+  const sel = S.selected && S.selected.id;
+  const add = (s, cls, col) => {
+    hotIds.add(s.id);
+    L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "", html: `<span class="pin ${cls}${isFav(s.id) ? " fav" : ""}" style="--pin:${col}"></span>`, iconSize: [28, 28], iconAnchor: [14, 14] }), zIndexOffset: cls === "sel" ? 1000 : 500, keyboard: false })
+      .bindTooltip(s.name, { direction: "top", offset: [0, -12] }).on("click", () => select(s)).addTo(hot);
+  };
+  const shown = (S.nearby || []).map((n) => ({ ...n, deps: applyF(n.deps) })).filter((n) => !filtersActive() || n.deps.length);
+  shown.forEach((n) => { if (n.stop.id !== sel) add(n.stop, "", n.deps[0] ? COL[n.deps[0].cat] : "var(--c-city)"); });
+  S.favs.forEach((f) => { if ((!filtersActive() || applyF(S.favDeps[f.id] || []).length) && !hotIds.has(f.id) && f.id !== sel) add(f, "", "#eab308"); });
+  if (S.selected && (!filtersActive() || applyF(S.detail || []).length)) add(S.selected, "sel", "var(--primary)");
+  if (!fitDone && S.pos && shown.length) {
+    fitDone = true;
+    map.fitBounds(L.latLngBounds([[S.pos.lat, S.pos.lon], ...shown.slice(0, 5).map((n) => [n.stop.lat, n.stop.lon])]), { padding: [40, 40], maxZoom: 17 });
+  }
+  loadBase();
+}
+function drawUser() {
+  me.clearLayers(); if (!S.pos) return;
+  L.circle([S.pos.lat, S.pos.lon], { radius: Math.min(S.pos.acc, 300), weight: 0, fillOpacity: .12, fillColor: "#2563eb" }).addTo(me);
+  L.marker([S.pos.lat, S.pos.lon], { icon: L.divIcon({ className: "", html: '<span class="me"></span>', iconSize: [18, 18], iconAnchor: [9, 9] }), interactive: false, keyboard: false }).addTo(me);
+}
+
+/* ---------- teema ---------- */
+function setTheme(t) { document.documentElement.dataset.theme = t; $("theme").textContent = t === "dark" ? "☀" : "☾"; store.set("theme", t); }
+setTheme(store.get("theme", matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+$("theme").addEventListener("click", () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+
+/* ---------- start ---------- */
+$("line").value = S.filters.line;
+$("reset").hidden = !filtersActive();
+renderAccountButton(); renderPanel(); loadFavDeps(); loadStops(); restoreAccount();
+(async () => {
+  try { const p = await navigator.permissions.query({ name: "geolocation" }); if (p.state === "denied") { S.geo = "denied"; renderPanel(); } else locate(); }
+  catch { locate(); }
+})();
+</script>
+</body>
+</html>
+

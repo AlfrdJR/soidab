@@ -397,7 +397,7 @@ async function selectTrip(id, line, mode, cat, headsign, originId, agency) {
   const origin = originId ? stopById(originId) : S.selected;
   S.tripReturnHasDetail = !!(origin && S.selected && S.selected.id === origin.id);
   S.tripReturnSelected = origin ? { id: origin.id, name: origin.name, lat: origin.lat, lon: origin.lon, code: origin.code, desc: origin.desc } : null;
-  S.selected = null; S.tripErr = null; S.trip = { id, line, mode, cat, headsign, agency, stops: null }; renderPanel();
+  S.selected = null; S.tripErr = null; S.trip = { id, line, mode, cat, headsign, agency, stops: null }; renderPanel(); drawHot();
   try {
     let d;
     try { d = await gql(`query($id: String!) { trip(id: $id) { tripGeometry { points } stoptimes { stop { name lat lon } } } }`, { id }); }
@@ -533,6 +533,7 @@ new ResizeObserver(() => map.invalidateSize()).observe($("map"));
 
 function loadBase() {
   base.clearLayers();
+  if (S.trip) { $("zoomhint").style.display = "none"; return; }
   if (filtersActive()) { $("zoomhint").style.display = "none"; return; }
   if (map.getZoom() < 14) { $("zoomhint").style.display = "block"; return; }
   $("zoomhint").style.display = "none";
@@ -549,6 +550,7 @@ let bt; map.on("moveend", () => { clearTimeout(bt); bt = setTimeout(loadBase, 25
 
 function drawHot() {
   hot.clearLayers(); hotIds = new Set();
+  if (S.trip) { loadBase(); return; }
   const sel = S.selected && S.selected.id;
   const add = (s, cls, col) => {
     hotIds.add(s.id);

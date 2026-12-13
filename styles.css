@@ -34,7 +34,7 @@ h2.sec{font-size:14px;margin:0;padding:14px 12px 4px;display:flex;justify-conten
 .note{padding:8px 12px;font-size:14px;color:var(--mute)}
 .err{color:#dc2626}
 .box{margin:4px 12px;padding:12px;border-radius:10px;background:var(--bg2);font-size:14px}
-.card{border-bottom:1px solid var(--line);padding:10px 12px}
+.card{background:var(--bg);color:var(--fg);border:1px solid var(--line);padding:10px 12px}
 .card-h{display:flex;gap:8px;align-items:flex-start}
 .card-h .t{flex:1;min-width:0;text-align:left;background:none;border:0;padding:0}
 .card-h h3{margin:0;font-size:16px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
